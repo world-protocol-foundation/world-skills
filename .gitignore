@@ -1,0 +1,22 @@
+# Superpowers / subagent-driven-development execution scratch
+.superpowers/
+
+# Internal design artifacts (SDD spec + plan) — kept local, not shipped
+docs/
+
+# Local agent / editor config
+.claude/
+
+# Secrets and local environment (skills reference WORLD_API_KEY, SOLANA_PRIVATE_KEY, etc.)
+.env
+.env.*
+!.env.example
+
+# Node / tooling (in case runnable examples gain a package later)
+node_modules/
+dist/
+*.log
+
+# OS cruft
+.DS_Store
+Thumbs.db

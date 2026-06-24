@@ -1,0 +1,158 @@
+---
+name: world-trading
+description: Buy and sell YES/NO outcome tokens on World prediction markets via the World API. Use when the user wants to open a position, close a position, decrease exposure, manually redeem winning tokens when auto-redemption is disabled, tune priority fees on a PM trade, or build a gasless/sponsored PM flow. Routes to sibling skills for market discovery (world-market-scanner), live prices (world-market-data), holdings (world-portfolio), P&L (world-pnl), or builder fees (world-platform-fees).
+compatibility: Requires network access and a World API key (x-api-key header), plus a Solana wallet, an RPC endpoint, and @solana/web3.js to sign and send transactions.
+metadata:
+  version: 0.1.0
+  author: World
+---
+
+# world-trading
+
+## Overview
+
+World is a Solana-native prediction-market protocol. Trading goes through the World Trade API (`/order`): a buy and a sell are the same endpoint with the mint direction reversed. The only Solana operations you perform directly are signing and sending the transaction the API returns, and (where needed) SPL token-account reads.
+
+## Position Lifecycle: Buy, Sell, Redeem
+
+This is the mental model to get right before building.
+
+While a market is **active**, a user can:
+
+- **Buy** YES or NO outcome tokens to open or grow a position — including buying more at different prices over time, which builds an average entry.
+- **Sell** those tokens back to CASH at the current market price **any time before the market resolves** — to take profit, cut a loss, or exit a changed view. Selling stands on its own; it does not depend on resolution.
+
+A **sell** and a **redemption** are the same `/order` call — outcome mint in, CASH out. The difference is only *when* and *at what price*:
+
+- **Sell (market is `active`):** the user receives the current market price.
+- **Redemption (market resolved):** the user receives the fixed settlement value — a winning token is worth 1 CASH, a losing token 0, and a scalar outcome a proportional amount.
+
+When a market resolves, winning tokens **redeem automatically** to the user's CASH account. This is the default for essentially every wallet, so most apps never build a redemption step at all. The manual redemption flow below applies only to the rare wallet that has turned auto-redemption off.
+
+## Environment
+
+| Variable | Value |
+|---|---|
+| `WORLD_TRADE_API_URL` | `https://quote-api.world.xyz` |
+| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz/` |
+| `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every request. Request one at https://docs.world.xyz/api-access/api-keys |
+| `RPC_URL` | your Solana RPC endpoint |
+| `SOLANA_PRIVATE_KEY` | base58-encoded private key |
+
+**CASH mint:** `CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH` (6 decimals — the settlement stablecoin).
+
+## Trade Gate
+
+Submit orders only when `market.status === "active"`. Markets move through `initialized → active → determined → finalized`; only `active` accepts trades. Check status before every order. Market `status` and `redemptionStatus` are fetched from the Metadata API (`WORLD_PREDICTION_MARKETS_API_URL`) — see the `world-market-data` skill for details.
+
+For geo-restrictions, see [`/countries`](https://docs.world.xyz/countries). Geo-blocking is a builder responsibility — failure to enforce may result in API access revocation.
+
+## The `/order` Flow
+
+Buying and selling are the same API call. Mint direction determines the action:
+
+| Operation | `inputMint` | `outputMint` |
+|---|---|---|
+| **Buy YES** | CASH (or any SPL) | `yesMint` |
+| **Buy NO** | CASH (or any SPL) | `noMint` |
+| **Sell / decrease** | outcome mint held | CASH |
+
+`inputMint` and `outputMint` are token **mint addresses**, not market tickers — the Trade API works in mints. Get a market's `yesMint` / `noMint` from `accounts[CASH_MINT]` (discover via `world-market-scanner`); tickers live on the Metadata API.
+
+**Required parameters on every call:**
+
+```
+GET ${WORLD_TRADE_API_URL}/order
+  ?userPublicKey=<wallet>
+  &inputMint=<mint>
+  &outputMint=<mint>
+  &amount=<scaled integer>
+  &dynamicComputeUnitLimit=true        ← always include for reliable execution
+```
+
+`amount` is the input token amount in its native decimals (6 for CASH, 9 for SOL; outcome tokens are 6 decimals). Prices throughout World are probabilities in `[0, 1]`, not dollars.
+
+**Fractional amounts.** Every current market accepts fractional outcome tokens, so position sizes don't have to be whole numbers. (Each market carries a `fractionalTradingEnabled` flag; read it only if you need to confirm.)
+
+**Slippage** defaults to `"auto"`, a sensible default for most trades. To set it explicitly for the prediction-market leg, pass `predictionMarketSlippageBps`.
+
+When `inputMint` is any token other than CASH, the API routes `Input → CASH → Outcome` in a single transaction, adding ~50ms. Using CASH directly is the lowest-latency path.
+
+## Sign and Send (synchronous)
+
+The API response includes a `base64`-encoded `transaction`. Sign it and send it; confirmation is by transaction signature. Settlement is synchronous — sign, send, confirm by signature.
+
+```typescript
+const txBuffer = Buffer.from(order.transaction, "base64");
+const transaction = VersionedTransaction.deserialize(txBuffer);
+transaction.sign([wallet]);
+
+const signature = await connection.sendRawTransaction(transaction.serialize(), {
+  skipPreflight: true,
+  maxRetries: 2,
+});
+
+await connection.confirmTransaction({
+  signature,
+  blockhash: transaction.message.recentBlockhash,
+  lastValidBlockHeight: order.lastValidBlockHeight,
+});
+```
+
+## Redemption
+
+Auto-redemption is **on by default**: when a market resolves, the winning payout lands in the user's CASH ATA automatically. Most apps skip the manual redemption flow.
+
+Manual redemption applies only when the wallet has set `auto_redeem_disabled = true` on its `UserSettings` PDA. Gate on both market status and `redemptionStatus`:
+
+- Market must be `finalized` (or `determined`)
+- `market.accounts[CASH_MINT].redemptionStatus === "open"`
+
+Then call `/order` with `inputMint = winningOutcomeMint`, `outputMint = CASH_MINT`, `amount = full held balance`. Sign and send identically to a trade.
+
+## Priority Fees
+
+`prioritizationFeeLamports` accepts a lamport integer or the strings `"auto"` (default), `"medium"`, `"high"`, `"veryHigh"`, or `"disabled"`. Use `prioritizationFeeMaxLamports` to cap auto-determined fees. Mutually exclusive with `computeUnitPriceMicroLamports`.
+
+## Sponsorship (Gasless Flows)
+
+Two parameters cover sponsored/gasless trades:
+
+- `sponsor` — base58 address of the wallet paying tx fees and ATA creation costs. Both user and sponsor must sign.
+- `sponsorExec` — if `true` (default), the sponsor is the transaction executor.
+- `predictionMarketInitPayer` — pays for market initialization when the market account is uninitialized at execution time. Mutually exclusive with `sponsor`.
+
+`sponsor` and `predictionMarketInitPayer` cannot both be set in the same request.
+
+## Clarifying Questions Before Building
+
+Ask the user:
+1. **Signer** — who holds the private key, and is sponsorship needed?
+2. **API key** — `WORLD_API_KEY` is required; if the user doesn't have one, point them to https://docs.world.xyz/api-access/api-keys
+3. **Priority fee** — `"auto"` is fine for most cases; ask only if the user has latency or cost requirements.
+4. **Sponsorship** — does the app pay fees on behalf of users?
+
+## Troubleshooting
+
+Drawn from the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
+
+- **`route_not_found` on a market near expiry** — liquidity can dry up in the last minute or so before close (especially when one side is heavily favored), leaving no fillable route. Retry, or trade a market with more time left.
+- **Trade slower than expected** — the input mint affects latency. CASH (the settlement mint) is the lowest-latency path; a non-CASH input adds a swap leg (~50ms).
+- **`429` rate limit** — back off and retry, and ensure a valid `WORLD_API_KEY` is set.
+
+## Sibling Skills
+
+| Need | Skill |
+|---|---|
+| Discover markets / filter by series | `world-market-scanner` |
+| Live prices, orderbook | `world-market-data` |
+| Wallet holdings, positions | `world-portfolio` |
+| Realized / unrealized P&L | `world-pnl` |
+| Builder platform fees | `world-platform-fees` |
+
+## References
+
+- Recipes: [Buy Outcome Tokens](https://docs.world.xyz/recipes/buy-outcome-tokens), [Change Position Size](https://docs.world.xyz/recipes/change-position-size), [Redeem Outcome Tokens](https://docs.world.xyz/recipes/redeem-outcome-tokens)
+- API: [GET /order](https://docs.world.xyz/api/order/order)
+- Concepts: [Market Lifecycle](https://docs.world.xyz/concepts/market-lifecycle), [Flow of Funds](https://docs.world.xyz/concepts/flow-of-funds), [Auto Redemption](https://docs.world.xyz/concepts/auto-redemption)
+- Full field-level reference: World docs MCP (`https://docs.world.xyz/mcp`)
