@@ -17,7 +17,7 @@ World is a Solana-native prediction-market protocol. This skill covers read-only
 
 | Variable | Value |
 |---|---|
-| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz/` |
+| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz` |
 | `WORLD_PREDICTION_MARKETS_WS_URL` | `wss://api.world.xyz/api/v1/ws` |
 | `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every REST request and WebSocket upgrade. Request one at https://docs.world.xyz/api-access/api-keys |
 

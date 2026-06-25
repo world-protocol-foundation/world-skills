@@ -17,7 +17,7 @@ World is a Solana-native prediction-market protocol. Use the World Metadata API 
 
 | Variable | Value |
 |---|---|
-| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz/` |
+| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz` |
 | `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every request. Request one at https://docs.world.xyz/api-access/api-keys |
 
 ## Data Model: Series → Event → Market

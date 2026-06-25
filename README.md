@@ -67,7 +67,7 @@ Set these before running any skill:
 
 | Variable | Description | Value |
 |---|---|---|
-| `WORLD_PREDICTION_MARKETS_API_URL` | Metadata API base URL | `https://api.world.xyz/` |
+| `WORLD_PREDICTION_MARKETS_API_URL` | Metadata API base URL | `https://api.world.xyz` |
 | `WORLD_TRADE_API_URL` | Order/Trade API base URL | `https://quote-api.world.xyz` |
 | `WORLD_PREDICTION_MARKETS_WS_URL` | WebSocket base URL | `wss://api.world.xyz/api/v1/ws` |
 | `WORLD_API_KEY` | **Required.** Your World API key ([request one](https://docs.world.xyz/api-access/api-keys)) | — |

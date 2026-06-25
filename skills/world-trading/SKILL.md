@@ -13,6 +13,15 @@ metadata:
 
 World is a Solana-native prediction-market protocol. Trading goes through the World Trade API (`/order`): a buy and a sell are the same endpoint with the mint direction reversed. The only Solana operations you perform directly are signing and sending the transaction the API returns, and (where needed) SPL token-account reads.
 
+## Build Checklist (do not skip)
+
+Every buy must get all four right:
+
+1. **Buy with CASH.** `inputMint = CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH` (the settlement mint); `outputMint` = the YES or NO mint.
+2. **Amounts are scaled integers**, passed as strings. Multiply by the token's decimals: CASH and outcome tokens are **6 decimals** (`0.1 CASH → "100000"`), SOL is **9**.
+3. **`x-api-key` header on every request** — REST and WebSocket.
+4. **`dynamicComputeUnitLimit=true` on every `/order` call** — orders fail without it.
+
 ## Position Lifecycle: Buy, Sell, Redeem
 
 This is the mental model to get right before building.
@@ -34,12 +43,21 @@ When a market resolves, winning tokens **redeem automatically** to the user's CA
 | Variable | Value |
 |---|---|
 | `WORLD_TRADE_API_URL` | `https://quote-api.world.xyz` |
-| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz/` |
+| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz` |
 | `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every request. Request one at https://docs.world.xyz/api-access/api-keys |
 | `RPC_URL` | your Solana RPC endpoint |
 | `SOLANA_PRIVATE_KEY` | base58-encoded private key |
 
 **CASH mint:** `CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH` (6 decimals — the settlement stablecoin).
+
+**Load the signer** from `SOLANA_PRIVATE_KEY` with this exact line — `bs58.decode`, not `Buffer.from(key, "base58")` and not `JSON.parse(key)` (both crash):
+
+```typescript
+import { Keypair } from "@solana/web3.js";
+import bs58 from "bs58";
+
+const wallet = Keypair.fromSecretKey(bs58.decode(process.env.SOLANA_PRIVATE_KEY!));
+```
 
 ## Trade Gate
 
@@ -78,26 +96,57 @@ GET ${WORLD_TRADE_API_URL}/order
 
 When `inputMint` is any token other than CASH, the API routes `Input → CASH → Outcome` in a single transaction, adding ~50ms. Using CASH directly is the lowest-latency path.
 
-## Sign and Send (synchronous)
+## Complete Buy: Discover → Order → Confirm
 
-The API response includes a `base64`-encoded `transaction`. Sign it and send it; confirmation is by transaction signature. Settlement is synchronous — sign, send, confirm by signature.
+One copy-pasteable buy on the active BTC 15-minute market. It bakes in all four checklist items.
 
 ```typescript
-const txBuffer = Buffer.from(order.transaction, "base64");
-const transaction = VersionedTransaction.deserialize(txBuffer);
-transaction.sign([wallet]);
+import "dotenv/config";
+import { Connection, Keypair, VersionedTransaction } from "@solana/web3.js";
+import bs58 from "bs58";
 
-const signature = await connection.sendRawTransaction(transaction.serialize(), {
-  skipPreflight: true,
-  maxRetries: 2,
+const API_BASE = process.env.WORLD_PREDICTION_MARKETS_API_URL!;   // https://api.world.xyz  (no trailing slash)
+const TRADE_API_BASE = process.env.WORLD_TRADE_API_URL!;          // https://quote-api.world.xyz
+const headers = { "x-api-key": process.env.WORLD_API_KEY! };       // on every request
+const CASH_MINT = "CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH"; // inputMint when buying (6 decimals)
+
+const connection = new Connection(process.env.RPC_URL!, "confirmed");
+const wallet = Keypair.fromSecretKey(bs58.decode(process.env.SOLANA_PRIVATE_KEY!));
+
+// 1. Discover an active market; take its YES outcome mint.
+const { events } = await fetch(
+  `${API_BASE}/api/v1/events?withNestedMarkets=true&status=active&seriesTicker=WXBTC15M`,
+  { headers },
+).then((r) => r.json());
+const market = events?.[0]?.markets?.[0];
+if (!market || market.status !== "active") throw new Error("no active market");
+const outcomeMint = market.accounts[CASH_MINT].yesMint;   // .noMint to buy NO
+
+// 2. Build the order. amount is a scaled integer: 0.1 CASH = 0.1 * 1e6 = 100000.
+const params = new URLSearchParams({
+  userPublicKey: wallet.publicKey.toBase58(),
+  inputMint: CASH_MINT,            // buy with CASH
+  outputMint: outcomeMint,         // the YES (or NO) mint
+  amount: "100000",                // 0.1 CASH, 6 decimals
+  dynamicComputeUnitLimit: "true", // required — orders fail without it
 });
+const order = await fetch(`${TRADE_API_BASE}/order?${params}`, { headers }).then((r) => r.json());
 
+// 3. Deserialize, sign, send, confirm by signature.
+const tx = VersionedTransaction.deserialize(Buffer.from(order.transaction, "base64"));
+tx.sign([wallet]);
+const signature = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 2 });
 await connection.confirmTransaction({
   signature,
-  blockhash: transaction.message.recentBlockhash,
+  blockhash: tx.message.recentBlockhash,
   lastValidBlockHeight: order.lastValidBlockHeight,
 });
+console.log(`Bought ${outcomeMint} — ${signature}`);
 ```
+
+## Sign and Send (synchronous)
+
+Orders are synchronous: deserialize the base64 `order.transaction`, `sign([wallet])`, `sendRawTransaction`, then `confirmTransaction` using `order.lastValidBlockHeight` (shown in the complete buy above). The confirmed signature is your proof the trade landed — there is no status to poll.
 
 ## Redemption
 

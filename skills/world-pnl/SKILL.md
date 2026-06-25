@@ -17,7 +17,7 @@ World is a Solana-native prediction-market protocol. This skill computes realize
 
 | Variable | Value |
 |---|---|
-| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz/` |
+| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz` |
 | `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every request. Request one at https://docs.world.xyz/api-access/api-keys |
 
 Amounts are base units with **6 decimals** (divide by `1_000_000` for human-readable CASH or outcome-token quantities).

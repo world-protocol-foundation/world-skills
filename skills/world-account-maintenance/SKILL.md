@@ -17,7 +17,7 @@ World is a Solana-native prediction-market protocol. This skill recovers the SOL
 
 | Variable | Value |
 |---|---|
-| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz/` |
+| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz` |
 | `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every request. Request one at https://docs.world.xyz/api-access/api-keys |
 | `RPC_URL` | your Solana RPC endpoint |
 | `SOLANA_PRIVATE_KEY` | base58-encoded private key |
