@@ -1,6 +1,6 @@
 ---
 name: world-trading
-description: Buy and sell YES/NO outcome tokens on World prediction markets via the World API. Use when the user wants to open a position, close a position, decrease exposure, manually redeem winning tokens when auto-redemption is disabled, tune priority fees on a PM trade, or build a gasless/sponsored PM flow. Routes to sibling skills for market discovery (world-market-scanner), live prices (world-market-data), holdings (world-portfolio), P&L (world-pnl), or builder fees (world-platform-fees).
+description: Buy, sell, or bet on World prediction markets end to end via the World API — this skill locates the market, reads its outcome mint, and places the order (discover → /order → sign → send → confirm) in one place, no other skill required. Use it first for any "buy X", "bet on Y", "take the favorite", "sell my position", or manual-redeem request, plus priority-fee and gasless/sponsored flows. Reach out only for advanced multi-market scanning (world-market-scanner), live price feeds (world-market-data), holdings (world-portfolio), P&L (world-pnl), or builder fees (world-platform-fees).
 compatibility: Requires network access and a World API key (x-api-key header), plus a Solana wallet, an RPC endpoint, and @solana/web3.js to sign and send transactions.
 metadata:
   version: 0.1.0
@@ -12,6 +12,8 @@ metadata:
 ## Overview
 
 World is a Solana-native prediction-market protocol. Trading goes through the World Trade API (`/order`): a buy and a sell are the same endpoint with the mint direction reversed. The only Solana operations you perform directly are signing and sending the transaction the API returns, and (where needed) SPL token-account reads.
+
+**This skill is self-contained for the buy/sell/bet flow.** It includes the small amount of market discovery a trade needs, so you can go from a request like "buy the BTC favorite" to a confirmed trade **without loading another skill** — the **Complete Buy** section below shows the whole path end to end.
 
 ## Build Checklist (do not skip)
 
@@ -75,7 +77,7 @@ Buying and selling are the same API call. Mint direction determines the action:
 | **Buy NO** | CASH (or any SPL) | `noMint` |
 | **Sell / decrease** | outcome mint held | CASH |
 
-`inputMint` and `outputMint` are token **mint addresses**, not market tickers — the Trade API works in mints. Get a market's `yesMint` / `noMint` from `accounts[CASH_MINT]` (discover via `world-market-scanner`); tickers live on the Metadata API.
+`inputMint` and `outputMint` are token **mint addresses**, not market tickers — the Trade API works in mints. Finding a market's `yesMint` / `noMint` is part of this skill: the **Complete Buy** below discovers the active market and reads the mint from `accounts[CASH_MINT]`. You don't need another skill for a basic buy or sell — reach for `world-market-scanner` only for advanced multi-market filtering or scanning.
 
 **Required parameters on every call:**
 
@@ -193,7 +195,7 @@ Drawn from the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
 
 | Need | Skill |
 |---|---|
-| Discover markets / filter by series | `world-market-scanner` |
+| Advanced multi-market scanning / filtering | `world-market-scanner` |
 | Live prices, orderbook | `world-market-data` |
 | Wallet holdings, positions | `world-portfolio` |
 | Realized / unrealized P&L | `world-pnl` |

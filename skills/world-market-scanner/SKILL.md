@@ -1,6 +1,6 @@
 ---
 name: world-market-scanner
-description: Use when discovering, filtering, or scanning World prediction markets by criterion — finding active events, browsing a series, spotting arbitrage (yes.ask plus no.ask under 1.00), hunting cheap long-shots, surfacing biggest movers, finding markets closing soon, spotting strong favorites about to close, or ranking by volume. Routes to world-market-data for live prices on a known market, or world-trading to place an order.
+description: Use when discovering, filtering, or scanning World prediction markets by criterion — finding active events, browsing a series, spotting arbitrage (yes.ask plus no.ask under 1.00), hunting cheap long-shots, surfacing biggest movers, finding markets closing soon, spotting strong favorites about to close, or ranking by volume. This finds markets only — it does NOT place trades; to buy, sell, or bet, use world-trading (the end-to-end entry point for trades). Routes to world-market-data for live prices on a known market.
 compatibility: Requires network access and a World API key (x-api-key header).
 metadata:
   version: 0.1.0
@@ -12,6 +12,8 @@ metadata:
 ## Overview
 
 World is a Solana-native prediction-market protocol. Use the World Metadata API to discover Series, Events, and Markets before reading prices or placing trades. This skill covers read-only discovery via the Metadata API only.
+
+> **Scanning finds markets; it does NOT place trades.** If the goal is to buy, sell, or bet, you are **not finished** — load and follow **`world-trading`** to execute (it discovers the market and places the order end to end). A scan alone does not fulfill a trade request.
 
 ## Environment
 
@@ -190,12 +192,14 @@ See the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
 - **Results span more than one page** — page with the `cursor` from the previous response until it comes back null.
 - **`429` rate limit** — back off and retry, and ensure a valid `WORLD_API_KEY` is set.
 
+> **Reminder — a scan is not a trade.** If the user asked to buy, sell, or bet, switch to **`world-trading`** now and place the order. You have not completed the task until an order is signed, sent, and confirmed.
+
 ## Sibling Skills
 
 | Need | Skill |
 |---|---|
 | Live orderbook, candlesticks, price history for a **known** market | `world-market-data` |
-| Place a buy or sell order | `world-trading` |
+| **Execute a buy / sell / bet (the actual trade)** | `world-trading` |
 
 ## References
 
