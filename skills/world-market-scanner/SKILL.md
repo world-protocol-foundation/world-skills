@@ -1,6 +1,6 @@
 ---
 name: world-market-scanner
-description: Use when discovering, filtering, or scanning World prediction markets by criterion — finding active events, browsing a series, spotting arbitrage (yes.ask plus no.ask under 1.00), hunting cheap long-shots, surfacing biggest movers, finding markets closing soon, spotting strong favorites about to close, or ranking by volume. This finds markets only — it does NOT place trades; to buy, sell, or bet, use world-trading (the end-to-end entry point for trades). Routes to world-market-data for live prices on a known market.
+description: Screen or rank MANY World prediction markets by a criterion to surface candidates — arbitrage (yes.ask plus no.ask under 1.00), cheap long-shots, biggest movers, closing soon, strong favorites about to close, or highest volume. Read-only screening only. It does NOT place trades and is NOT how you find a market to act on: for any buy/sell/bet request — including "find the current market and buy …" — use world-trading, which locates the market AND trades it. Routes to world-market-data for live data on a single known market.
 compatibility: Requires network access and a World API key (x-api-key header).
 metadata:
   version: 0.1.0

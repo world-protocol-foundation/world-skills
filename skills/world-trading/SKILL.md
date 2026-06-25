@@ -1,6 +1,6 @@
 ---
 name: world-trading
-description: Buy, sell, or bet on World prediction markets end to end via the World API — this skill locates the market, reads its outcome mint, and places the order (discover → /order → sign → send → confirm) in one place, no other skill required. Use it first for any "buy X", "bet on Y", "take the favorite", "sell my position", or manual-redeem request, plus priority-fee and gasless/sponsored flows. Reach out only for advanced multi-market scanning (world-market-scanner), live price feeds (world-market-data), holdings (world-portfolio), P&L (world-pnl), or builder fees (world-platform-fees).
+description: Place a trade on a World prediction market — buy, sell, or bet — INCLUDING finding the market to act on. The skill for any request to buy/sell/bet/take/exit a position, e.g. "find the current BTC 15-min market and buy the favorite", "bet on a World Cup draw", "buy YES on X", "sell my position", "take the favorite". It runs the whole trade in one skill end to end: locate the market, read its outcome mint, then /order → sign → send → confirm. No other skill is needed to complete a trade — start here for anything that buys or sells. (For screening many markets by a criterion see world-market-scanner; live prices world-market-data; holdings world-portfolio; P&L world-pnl; builder fees world-platform-fees.)
 compatibility: Requires network access and a World API key (x-api-key header), plus a Solana wallet, an RPC endpoint, and @solana/web3.js to sign and send transactions.
 metadata:
   version: 0.1.0
