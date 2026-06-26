@@ -120,7 +120,7 @@ const { events } = await fetch(
   `${API_BASE}/api/v1/events?withNestedMarkets=true&status=active&seriesTicker=WXBTC15M`,
   { headers },
 ).then((r) => r.json());
-const market = events?.[0]?.markets?.[0];
+const market = events?.[0]?.markets?.[0];   // BTC: one market per event. Multi-outcome events (sports): pick by intent — see "Selecting the right market" below
 if (!market || market.status !== "active") throw new Error("no active market");
 const outcomeMint = market.accounts[CASH_MINT].yesMint;   // .noMint to buy NO
 
@@ -146,13 +146,22 @@ await connection.confirmTransaction({
 console.log(`Bought ${outcomeMint} — ${signature}`);
 ```
 
+### Selecting the right market within an event
+
+An event can hold multiple markets — one per outcome. **Never assume `markets[0]`.** Pick the market matching the user's intended outcome (by `title` / metadata), then trade its mint from `accounts[CASH_MINT].yesMint` / `.noMint`. The shape depends on the category:
+
+- **Crypto** (e.g. BTC price markets): typically a single binary market — YES/NO on a price condition (close ≥ open = "up"). Choose YES or NO.
+- **Sports:** usually several markets, one per outcome — but the set varies by sport: two competitors, a three-way with a draw (e.g. football/soccer), or one market per competitor (tournament winners). A draw exists only in some sports (football/soccer yes; tennis no). Don't assume a draw or a fixed count — match the user's intent.
+
+Sports structures differ and new ones launch regularly. **Before selecting a market for a series you haven't hardcoded, load `concepts/market-types` now** for the exact markets, fields, and values of that series. Don't hardcode team codes or assume every sport has a draw.
+
 ## Sign and Send (synchronous)
 
 Orders are synchronous: deserialize the base64 `order.transaction`, `sign([wallet])`, `sendRawTransaction`, then `confirmTransaction` using `order.lastValidBlockHeight` (shown in the complete buy above). The confirmed signature is your proof the trade landed — there is no status to poll.
 
 ## Redemption
 
-Auto-redemption is **on by default**: when a market resolves, the winning payout lands in the user's CASH ATA automatically. Most apps skip the manual redemption flow.
+Auto-redemption is **on by default**: when a market resolves, the winning payout lands in the user's CASH ATA automatically. **Most apps need no redemption code at all** — before building any, load `concepts/auto-redemption` now to confirm it's actually required (it is only for wallets that have turned auto-redemption off).
 
 Manual redemption applies only when the wallet has set `auto_redeem_disabled = true` on its `UserSettings` PDA. Gate on both market status and `redemptionStatus`:
 

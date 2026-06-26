@@ -48,6 +48,8 @@ Use `seriesTicker` as the type discriminator everywhere: it identifies which met
 | `WXFIFAWCM26` | FIFA World Cup 2026 match results (Team A / Team B / Draw) | 3 |
 | `WXFIFAWCW26` | FIFA World Cup 2026 tournament winner (one market per qualified team) | N (one per team) |
 
+The exact market set per series — outcomes, whether a draw exists, the metadata fields — varies by sport and changes as new series launch. **Load `concepts/market-types` now for the series you're handling** rather than assuming a count or a draw.
+
 ## Metadata API Endpoints
 
 All requests require the `x-api-key: <WORLD_API_KEY>` header. Request a key at https://docs.world.xyz/api-access/api-keys.
