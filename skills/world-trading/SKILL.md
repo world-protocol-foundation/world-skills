@@ -94,7 +94,12 @@ GET ${WORLD_TRADE_API_URL}/order
 
 **Fractional amounts.** Every current market accepts fractional outcome tokens, so position sizes don't have to be whole numbers. (Each market carries a `fractionalTradingEnabled` flag; read it only if you need to confirm.)
 
-**Slippage** defaults to `"auto"`, a sensible default for most trades. To set it explicitly for the prediction-market leg, pass `predictionMarketSlippageBps`.
+**Slippage — two separate controls; don't mix them up:**
+
+- **`predictionMarketSlippageBps`** protects the **outcome-token price** (the prediction-market fill). This is the one for any YES/NO buy or sell — what you want ~99% of the time, **including CASH-funded trades**.
+- **`slippageBps`** protects only the **input → CASH swap**, and only when you pay with a **non-CASH** token (SOL, BONK, …). On a CASH-funded trade it does nothing.
+
+Rule of thumb: protecting the bet → `predictionMarketSlippageBps`; protecting a non-CASH payment's conversion → `slippageBps`. Leave either unset for the `"auto"` default.
 
 When `inputMint` is any token other than CASH, the API routes `Input → CASH → Outcome` in a single transaction, adding ~50ms. Using CASH directly is the lowest-latency path.
 
