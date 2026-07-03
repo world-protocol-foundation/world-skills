@@ -1,6 +1,6 @@
 ---
 name: world-portfolio
-description: Snapshot a wallet's current World prediction-market holdings. Use when the user asks "what do I hold", "show my positions", "what's redeemable", or "mark my outcome tokens to market". Routes realized/unrealized P&L to world-pnl, live prices to world-market-data, selling/redeeming to world-trading, and rent reclamation to world-account-maintenance.
+description: Snapshot a wallet's current World prediction-market holdings. Use when the user asks "what do I hold", "show my positions", "what's redeemable", or "mark my outcome tokens to market". Routes realized/unrealized P&L to world-pnl, live prices to world-market-data, and selling/redeeming to world-trading.
 compatibility: Requires network access and a World API key (x-api-key header), plus a Solana RPC and @solana/web3.js + @solana/spl-token to read the wallet's token accounts.
 metadata:
   version: 0.1.0
@@ -87,12 +87,12 @@ If the wallet holds more than 200 mints, chunk `allMints` into batches of ≤200
 
 ## Step 3 — Mark to Current Price (Unrealized Value)
 
-The market object returned by `filter_outcome_mints` includes snapshot prices (`yesBid`, `yesAsk`, `noBid`, `noAsk` as probability strings in `[0, 1]`). Use the relevant bid as an approximate mark:
+The market object returned by `filter_outcome_mints` includes snapshot prices (`yesBid`, `yesAsk`, `noBid`, `noAsk` as price strings in `[0, 1]`). Use the relevant bid as an approximate mark:
 
 ```typescript
 const priceBid = side === "YES" ? Number(market.yesBid) : Number(market.noBid);
 // Outcome mints have 6 decimals — divide raw bigint balance by 1_000_000 before multiplying by price.
-// priceBid is a probability in [0, 1]; notionalCash is denominated in CASH.
+// priceBid is a price in [0, 1] CASH; notionalCash is denominated in CASH.
 const notionalCash = (Number(balance) / 1_000_000) * priceBid;
 ```
 
@@ -120,7 +120,7 @@ Pass redeemable markets to `world-trading` to execute the redemption call.
 
 ## Boundary
 
-This skill is the current-state snapshot (read-only). Deep realized/unrealized P&L with cost basis lives in `world-pnl`; closing empty accounts to reclaim rent lives in `world-account-maintenance`.
+This skill is the current-state snapshot (read-only). Deep realized/unrealized P&L with cost basis lives in `world-pnl`. (Settled positions redeem automatically, and by default their emptied accounts are closed with rent returned to the owner — no cleanup step needed.)
 
 ## Troubleshooting
 
@@ -136,7 +136,6 @@ See the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
 | Realized / unrealized P&L with cost basis | `world-pnl` |
 | Live prices, orderbook, candlesticks | `world-market-data` |
 | Sell or buy outcome tokens | `world-trading` |
-| Reclaim rent / close empty accounts | `world-account-maintenance` |
 
 ## References
 

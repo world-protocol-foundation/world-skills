@@ -19,6 +19,7 @@ World is a Solana-native prediction-market protocol. Builders can collect a fee 
 |---|---|
 | `WORLD_TRADE_API_URL` | `https://quote-api.world.xyz` |
 | `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every request. Request one at https://docs.world.xyz/api-access/api-keys |
+| `WORLD_FEE_ACCOUNT` | Existing CASH token account that receives builder fees. Required for a nonzero `platformFeeScale`. |
 | `CASH_MINT` | `CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH` |
 
 ## Dynamic Fee Formula
@@ -34,7 +35,7 @@ Where:
 - `p` — the all-in outcome token price, in `[0, 1]`
 - `c` — the contract size (the trade size)
 
-The fee peaks at `p = 0.5` — the most uncertain trades — and shrinks toward zero as a market approaches a decided outcome. At `p = 1` it is zero, so **redeeming a winning outcome is always free: users keep 100% of their settlement payout.** A builder earns from intermediating uncertainty, not from skimming users' winnings. The fee is always collected in CASH (the settlement mint), regardless of `inputMint`. `platformFeeScale` is an integer in `[0, 999]`; `0` disables the fee.
+The fee peaks at `p = 0.5` — the most uncertain trades — and shrinks toward zero as a market approaches a decided outcome. At `p = 1` it is zero, so **redeeming a winning outcome is always free: users keep 100% of their settlement payout.** A builder earns from intermediating uncertainty, not from taking a share of settlement payouts. The fee is always collected in CASH (the settlement mint), regardless of `inputMint`. `platformFeeScale` is an integer in `[0, 999]`; `0` disables the fee.
 
 ## Fee Parameters on `/order`
 
@@ -44,6 +45,8 @@ The fee peaks at `p = 0.5` — the most uncertain trades — and shrinks toward 
 | `feeAccount` | string (base58) | The token account that receives the fee. Required whenever `platformFeeScale` is nonzero. |
 
 **`feeAccount` requirements:** it must be a **CASH** (settlement-mint) token account, it must already exist, and it must not be an outcome-token account. A nonzero `platformFeeScale` with no `feeAccount` is rejected (`PlatformFeeAccountNotSpecifiedForPlatformFeeScale`).
+
+For generated trade CLIs, read `feeAccount` from `WORLD_FEE_ACCOUNT` and pass it directly into `/order`. Do **not** create, initialize, or RPC-validate the fee account before the `/order` request; builders should provision the CASH token account out of band. Preflight RPC checks can stop a quote/test harness before it ever exercises the fee-bearing `/order` call.
 
 ## Behavior
 
@@ -56,6 +59,9 @@ The fee peaks at `p = 0.5` — the most uncertain trades — and shrinks toward 
 Add `platformFeeScale` and `feeAccount` to the `/order` params. Env setup, signing, and sending are the standard flow in `world-trading`.
 
 ```typescript
+const feeAccount = process.env.WORLD_FEE_ACCOUNT;
+if (!feeAccount) throw new Error("WORLD_FEE_ACCOUNT must be an existing CASH token account for platformFeeScale");
+
 const params = new URLSearchParams({
   inputMint: CASH_MINT,             // CASH for the lowest-latency path
   outputMint: outcomeMint,          // the YES or NO mint

@@ -1,6 +1,6 @@
 ---
 name: world-market-data
-description: Use when reading data for a KNOWN World prediction market — show me the orderbook, get the best bid/ask, stream live prices, pull candlesticks, fetch trade history, verify a settlement price, or access Chainlink crypto/data-stream prices. Routes to world-market-scanner to find markets first, world-portfolio for wallet positions, world-trading to place an order.
+description: Use when reading data for a KNOWN World prediction market — show me the orderbook, get the best bid/ask, stream live prices, pull candlesticks, or fetch trade history. Routes to world-market-scanner to find markets first, world-portfolio for wallet positions, world-trading to place an order.
 compatibility: Requires network access and a World API key (x-api-key header), sent on REST requests and the WebSocket upgrade.
 metadata:
   version: 0.1.0
@@ -11,7 +11,7 @@ metadata:
 
 ## Overview
 
-World is a Solana-native prediction-market protocol. This skill covers read-only market data via the World Metadata REST API and WebSocket: orderbook snapshots, top-of-book prices, trade history, candlesticks, price history, and Chainlink crypto/data-stream prices.
+World is a Solana-native prediction-market protocol. This skill covers read-only market data via the World Metadata REST API and WebSocket: orderbook snapshots, top-of-book prices, trade history, candlesticks, and price history.
 
 ## Environment
 
@@ -23,10 +23,10 @@ World is a Solana-native prediction-market protocol. This skill covers read-only
 
 ## Price formats
 
-World expresses prices as **probabilities in `[0, 1]`**, never dollars. Three encodings coexist — normalize before comparing:
+Every outcome-token price is a number in **`[0, 1]` denominated in CASH** — at once the cost in CASH per token and the market's implied probability of that outcome (it redeems for 1 CASH if it wins, 0 if it loses). It is not the underlying asset's dollar price. Three encodings coexist — normalize before comparing:
 
 - **Orderbook** `bid`/`ask` — numbers in `[0, 1]`.
-- **Market object** `yesBid`/`yesAsk`/`noBid`/`noAsk` and the `world_prices` stream — probability **strings** (market object plain; the stream 8-decimal). Parse with `Number()`.
+- **Market object** `yesBid`/`yesAsk`/`noBid`/`noAsk` and the `world_prices` stream — price **strings** in `[0, 1]` (market object plain; the stream 8-decimal). Parse with `Number()`.
 - **Trades** `inputAmount`/`outputAmount` — token **base units**, 6 decimals. A fill's price is the CASH-to-outcome ratio.
 
 CASH and outcome tokens are both 6 decimals.
@@ -52,11 +52,17 @@ Response shape:
 }
 ```
 
-`yes` and `no` are each a `PriceSnapshot`. `bid`/`ask` are probabilities in `[0, 1]`. Both are `null` when there is no current quote, or the market is closed/finalized. These are top-of-book only; for the full quote evolution see price-history.
+`yes` and `no` are each a `PriceSnapshot`. `bid`/`ask` are prices in `[0, 1]` (each also reads as that side's implied probability — see Price formats). Both are `null` when there is no current quote, or the market is closed/finalized. These are top-of-book only; for the full quote evolution see price-history.
+
+If this orderbook is being read before placing a trade, use it for live prices. Prefer the market object's account map for the `/order` mint pair during discovery: `market.accounts[CASH_MINT].yesMint` / `.noMint`. If the orderbook came from the same market, its `yesMint` / `noMint` are equivalent and safe to use.
+
+For "favorite" logic, higher probability wins. Compare normalized YES and NO prices (for example midpoint `(bid + ask) / 2` when both sides are present, otherwise the available bid or ask) and choose the side with the **higher** number. The lower ask is the cheaper side, not the favorite.
+
+This skill is read-only and has no `/order` — to **place** the trade, load **`world-trading`**, which discovers the market and executes end to end.
 
 ## Top-of-Book on the Market Object
 
-The market object itself carries snapshot prices: `yesBid`, `yesAsk`, `noBid`, `noAsk` (string, probability). Read them from `/api/v1/market/{ticker}` for a lightweight quote without a separate orderbook call.
+The market object itself carries snapshot prices: `yesBid`, `yesAsk`, `noBid`, `noAsk` (string, price in `[0, 1]`). Read them from `/api/v1/market/{ticker}` for a lightweight quote without a separate orderbook call.
 
 ## Trade History
 
@@ -81,7 +87,7 @@ Key trade fields: `side` (`buy_yes`, `buy_no`, `sell_yes`, `sell_no`), `inputAmo
 
 ## Candlesticks
 
-Market-level and event-level OHLC data, YES side. NO probability = `1 - close`.
+Market-level and event-level OHLC data, YES side. NO price = `1 - close`.
 
 ```
 GET /api/v1/market/{ticker}/candlesticks
@@ -95,7 +101,7 @@ GET /api/v1/event/{event_ticker}/candlesticks
 | `endTs` | Unix seconds (required) |
 | `periodInterval` | bucket in minutes: `1` (default), `5`, `15`, `60`, `1440` |
 
-Response: `{ candlesticks: [{ ts, open, high, low, close }] }` — prices are `[0, 1]` probabilities. Cap: **5,000 candlesticks per request**. If the window + interval would exceed this, narrow the range or increase the interval.
+Response: `{ candlesticks: [{ ts, open, high, low, close }] }` — prices are in `[0, 1]`. Cap: **5,000 candlesticks per request**. If the window + interval would exceed this, narrow the range or increase the interval.
 
 ## Price History
 
@@ -112,39 +118,6 @@ GET /api/v1/market/{ticker}/price-history
 | `resolution` | sample window in seconds: `1`, `5`, `15`, `60` (default), `300`, `900`, `3600` |
 
 Response: `{ yes: [PriceSnapshot], no: [PriceSnapshot] }` — same `{ts, bid, ask, bidQty, askQty}` shape as the orderbook.
-
-## Crypto and Data-Stream Prices (Chainlink)
-
-These endpoints expose the Chainlink price data that World uses for settlement.
-
-### By symbol (configured shorthand like `btc`, `sol`)
-
-**Symbol differs by endpoint:** the settlement `…/price` endpoint uses `btc`, while `…/klines` and the crypto WS channels use `btcusdt`. Match the symbol to the endpoint.
-
-```
-GET /api/v1/crypto/{symbol}/klines?interval=1m&limit=100
-GET /api/v1/crypto/{symbol}/price?timestamp={unix_seconds}
-```
-
-### By Chainlink feed ID (0x-prefixed)
-
-```
-GET /api/v1/datastreams/{feed_id}/klines?interval=1m&limit=100
-GET /api/v1/datastreams/{feed_id}/price?timestamp={unix_seconds}
-```
-
-Klines params: `interval` (`1s`, `1m`, `5m`, `15m`, `1h`), `limit` (up to 1000). Use `limit` to control how far back the response reaches — `startTime`/`endTime` currently return 500 (omit them).
-
-The `/price?timestamp=` endpoints return the **signed Chainlink report** used for settlement audits: `{ feedId, price, bid, ask, timestamp, validFromTimestamp, observationsTimestamp }` — all as strings; parse with `Number()`.
-
-```typescript
-// Settlement audit: fetch the report at a market's expiration time
-const report = await fetch(
-  `${API_BASE}/api/v1/crypto/btc/price?timestamp=${market.expirationTime}`,
-  { headers: { "x-api-key": API_KEY } }
-).then(r => r.json());
-// report.price is the settlement price used onchain
-```
 
 ## WebSocket — Live Streams
 
@@ -171,23 +144,13 @@ ws.onopen = () => {
   "yes_bid": "0.51000000", "yes_ask": "0.53000000",
   "no_bid": "0.46000000", "no_ask": "0.48000000" }
 ```
-Prices are 8-decimal probability strings in `[0, 1]`; may be `null` when no quote exists.
+Prices are 8-decimal price strings in `[0, 1]`; may be `null` when no quote exists.
 
 For live trades and orderbook depth, read the REST endpoints above (`/api/v1/trades` and `/api/v1/market/{ticker}/orderbook`).
 
-### Crypto channels: `crypto_klines`, `crypto_trades`
-
-```typescript
-ws.send(JSON.stringify({ type: "subscribe", channel: "crypto_klines", tickers: ["btcusdt@1s"] }));
-ws.send(JSON.stringify({ type: "subscribe", channel: "crypto_trades", tickers: ["btcusdt"] }));
-```
-
-`crypto_klines` messages: `{ channel, type: "kline", open, high, low, close, is_closed }` — `is_closed: true` when the interval ends.
-`crypto_trades` messages: `{ channel, type: "aggTrade", price, quantity, is_buyer_maker }`.
-
 ### Subscription rules
 
-- Each channel (`world_prices`, `crypto_klines`, `crypto_trades`, …) maintains independent subscription state.
+- The `world_prices` channel maintains independent subscription state.
 - `all: true` clears any specific-ticker subscriptions on that channel.
 - Subscribing to specific tickers disables `all` mode on that channel.
 - Resubscribe after reconnect. Implement exponential-backoff reconnection.
@@ -195,7 +158,7 @@ ws.send(JSON.stringify({ type: "subscribe", channel: "crypto_trades", tickers: [
 ## Asks Before Starting
 
 1. Market ticker, event ticker, or outcome mint? (Determines which endpoint to use.)
-2. Dataset: orderbook / trades / candlesticks / price-history / crypto price?
+2. Dataset: orderbook / trades / candlesticks / price-history?
 3. Snapshot, history, or live stream?
 4. History bounds (`startTs`/`endTs`) and resolution/interval?
 5. `WORLD_API_KEY` — required; request one at https://docs.world.xyz/api-access/api-keys
@@ -206,13 +169,11 @@ See the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
 
 - **`400` fetching candlesticks** — a single request returns at most 5,000 candlesticks. Narrow the time range or increase `periodInterval`.
 - **Estimating fill price before trading** — read the orderbook (`/api/v1/market/{ticker}/orderbook`) for best bid/ask; stream the `world_prices` channel for live updates.
-- **Verifying a settlement price** — fetch the signed Chainlink report at the market's `expirationTime` via `/api/v1/crypto/{symbol}/price?timestamp=`.
-- **Crypto klines return `500`** — `startTime`/`endTime` currently error; use `limit` instead.
 - **`429` rate limit** — back off and retry, and ensure a valid `WORLD_API_KEY` is set.
 
 ## References
 
-- Recipes: [Chart a Market](https://docs.world.xyz/recipes/chart-market), [BTC Price Data](https://docs.world.xyz/recipes/btc-price-data), [Verify Settlement Price](https://docs.world.xyz/recipes/verify-settlement-price), [Trade History](https://docs.world.xyz/recipes/trade-history)
+- Recipes: [Chart a Market](https://docs.world.xyz/recipes/chart-market), [Trade History](https://docs.world.xyz/recipes/trade-history)
 - API: [Markets](https://docs.world.xyz/api/markets/markets), [Trades](https://docs.world.xyz/api/trades/trades), [WebSockets](https://docs.world.xyz/api/websockets/overview)
 - Concepts: [Data Model](https://docs.world.xyz/concepts/data-model)
 - Full field-level reference: World docs MCP (`https://docs.world.xyz/mcp`)
