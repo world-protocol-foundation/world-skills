@@ -18,7 +18,6 @@ These skills give Claude Code agents the tools to trade, discover markets, strea
 | `world-portfolio` | Snapshot a wallet's holdings: positions, current value, and redeemable winners. |
 | `world-pnl` | Realized and unrealized P&L from a wallet's trade history, with cost-basis methods. |
 | `world-platform-fees` | Take a builder fee on trades via `platformFeeScale`. |
-| `world-account-maintenance` | Reclaim SOL rent from a wallet's emptied outcome-token accounts after settlement. |
 
 ---
 
@@ -34,7 +33,6 @@ skills/
   world-portfolio/SKILL.md
   world-pnl/SKILL.md
   world-platform-fees/SKILL.md
-  world-account-maintenance/SKILL.md
 ```
 
 Reference individual skill files directly when prompting Claude, or load them all at session start.
@@ -67,7 +65,7 @@ Set these before running any skill:
 
 | Variable | Description | Value |
 |---|---|---|
-| `WORLD_PREDICTION_MARKETS_API_URL` | Metadata API base URL | `https://api.world.xyz/` |
+| `WORLD_PREDICTION_MARKETS_API_URL` | Metadata API base URL | `https://api.world.xyz` |
 | `WORLD_TRADE_API_URL` | Order/Trade API base URL | `https://quote-api.world.xyz` |
 | `WORLD_PREDICTION_MARKETS_WS_URL` | WebSocket base URL | `wss://api.world.xyz/api/v1/ws` |
 | `WORLD_API_KEY` | **Required.** Your World API key ([request one](https://docs.world.xyz/api-access/api-keys)) | — |

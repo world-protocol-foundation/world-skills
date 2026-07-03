@@ -1,6 +1,6 @@
 ---
 name: world-market-scanner
-description: Use when discovering, filtering, or scanning World prediction markets by criterion — finding active events, browsing a series, spotting arbitrage (yes.ask plus no.ask under 1.00), hunting cheap long-shots, surfacing biggest movers, finding markets closing soon, spotting strong favorites about to close, or ranking by volume. Routes to world-market-data for live prices on a known market, or world-trading to place an order.
+description: Screen or rank MANY World prediction markets by a criterion to surface candidates — arbitrage (yes.ask plus no.ask under 1.00), cheap long-shots, biggest movers, closing soon, strong favorites about to close, or highest volume. Read-only screening only. It does NOT place trades and is NOT how you find a market to act on. For any buy/sell or position-changing request — including "find the current market and buy …" — use world-trading, which locates the market AND trades it. Routes to world-market-data for live data on a single known market.
 compatibility: Requires network access and a World API key (x-api-key header).
 metadata:
   version: 0.1.0
@@ -13,11 +13,13 @@ metadata:
 
 World is a Solana-native prediction-market protocol. Use the World Metadata API to discover Series, Events, and Markets before reading prices or placing trades. This skill covers read-only discovery via the Metadata API only.
 
+> **Scanning finds markets; it does NOT place trades.** If the goal is to buy, sell, or change a position, you are **not finished** — load and follow **`world-trading`** to execute (it discovers the market and places the order end to end). A scan alone does not fulfill a trade request.
+
 ## Environment
 
 | Variable | Value |
 |---|---|
-| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz/` |
+| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz` |
 | `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every request. Request one at https://docs.world.xyz/api-access/api-keys |
 
 ## Data Model: Series → Event → Market
@@ -45,6 +47,8 @@ Use `seriesTicker` as the type discriminator everywhere: it identifies which met
 | `WXBTC15M` | BTC price up/down in each 15-minute window | 1 |
 | `WXFIFAWCM26` | FIFA World Cup 2026 match results (Team A / Team B / Draw) | 3 |
 | `WXFIFAWCW26` | FIFA World Cup 2026 tournament winner (one market per qualified team) | N (one per team) |
+
+The exact market set per series — outcomes, whether a draw exists, the metadata fields — varies by sport and changes as new series launch. **Load `concepts/market-types` now for the series you're handling** rather than assuming a count or a draw.
 
 ## Metadata API Endpoints
 
@@ -91,7 +95,7 @@ GET /api/v1/markets
 
 | Field | Type | Use |
 |---|---|---|
-| `yesBid`, `yesAsk`, `noBid`, `noAsk` | string (probability 0–1) | Best prices per side — snapshot |
+| `yesBid`, `yesAsk`, `noBid`, `noAsk` | string, price in `[0, 1]` | Best prices per side — snapshot |
 | `volume`, `volume24h` | integer | Trade volume totals |
 | `openInterest` | integer | Open positions |
 | `closeTime` | integer | Unix seconds — market closes for trading |
@@ -103,7 +107,7 @@ GET /api/v1/markets
 ## Named Scans
 
 ### Arbitrage: mispriced books
-A market is arb-able when the two sides' asks sum to under 1.0 — prices are probabilities in `[0, 1]`, not dollars:
+A market is arb-able when the two sides' asks sum to under 1.0 — each price is in `[0, 1]` CASH, i.e. that side's implied probability:
 
 ```typescript
 const isArb = (m: Market) => {
@@ -149,7 +153,7 @@ const closingSoon = (m: Market, windowSecs = 1800) => {
 ```
 
 ### Last-Mile Favorites
-Active markets whose **favored side** (the higher of `yesAsk` / `noAsk`) is trading at or above a high threshold and that close within a short window — a strong favorite about to resolve. Prices are probabilities in `[0, 1]` (`yesAsk`/`noAsk` are strings), so a `0.95` floor means the favored side is priced at 95% implied probability.
+Active markets whose **favored side** (the higher of `yesAsk` / `noAsk`) is trading at or above a high threshold and that close within a short window — a strong favorite about to resolve. Prices are in `[0, 1]` CASH (`yesAsk`/`noAsk` are strings), so a `0.95` floor means the favored side is priced at 95% implied probability.
 
 ```typescript
 const lastMileFavorite = (m: Market, minPrice = 0.95, windowSecs = 300) => {
@@ -190,12 +194,14 @@ See the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
 - **Results span more than one page** — page with the `cursor` from the previous response until it comes back null.
 - **`429` rate limit** — back off and retry, and ensure a valid `WORLD_API_KEY` is set.
 
+> **Reminder — a scan is not a trade.** If the user asked to buy, sell, or change a position, switch to **`world-trading`** now and place the order. You have not completed the task until an order is signed, sent, and confirmed.
+
 ## Sibling Skills
 
 | Need | Skill |
 |---|---|
 | Live orderbook, candlesticks, price history for a **known** market | `world-market-data` |
-| Place a buy or sell order | `world-trading` |
+| **Execute a buy / sell / position-changing trade** | `world-trading` |
 
 ## References
 

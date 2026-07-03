@@ -17,7 +17,7 @@ World is a Solana-native prediction-market protocol. This skill computes realize
 
 | Variable | Value |
 |---|---|
-| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz/` |
+| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz` |
 | `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every request. Request one at https://docs.world.xyz/api-access/api-keys |
 
 Amounts are base units with **6 decimals** (divide by `1_000_000` for human-readable CASH or outcome-token quantities).
@@ -84,7 +84,7 @@ buy  fill price = inputAmount  / outputAmount   // CASH in → tokens out
 sell fill price = outputAmount / inputAmount    // tokens in → CASH out
 ```
 
-Both amounts are already in the same 6-decimal base units, so the ratio is dimensionless (a probability in [0,1]).
+Both amounts are in the same 6-decimal base units, so the ratio is the price in CASH per token — a number in `[0, 1]` (equivalently, the implied probability).
 
 ## Step 3 — Lot Accounting per Outcome Mint
 
@@ -204,7 +204,7 @@ For open lots in markets with `status === "active"`, mark at the current mid pri
 // GET /api/v1/market/{ticker}/orderbook
 const ob = await fetchOrderbook(ticker);
 const snap = outcome === "yes" ? ob.yes : ob.no;
-const mark = snap ? (snap.bid + snap.ask) / 2 : null; // mid price, probability in [0,1]
+const mark = snap ? (snap.bid + snap.ask) / 2 : null; // mid price in [0,1]
 ```
 
 If the orderbook returns `null` (no live quote), fall back to the snapshot price on the market object (`yesBid`/`yesAsk` or `noBid`/`noAsk`) or skip marking that position.
