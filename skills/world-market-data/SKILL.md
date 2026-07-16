@@ -83,7 +83,7 @@ GET /api/v1/trades/by-market/{market_ticker}
 | `wallet` | filter by signer address |
 | `mint` | filter by input or output mint address |
 
-Key trade fields: `side` (`buy_yes`, `buy_no`, `sell_yes`, `sell_no`), `inputAmount`/`outputAmount` (base units, 6 decimals), `blockTimestamp` (Unix seconds), `signers`.
+Key trade fields: `kind` (`swap` or `redeem`), `side` (swaps: `buy_yes`/`buy_no`/`sell_yes`/`sell_no`; redeems: `redeem_yes`/`redeem_no`), `inputAmount`/`outputAmount` (base units, 6 decimals), `blockTimestamp` (Unix seconds), `signers`. Redemptions appear inline (`kind: "redeem"`, with `receiver` and `isAutoRedeem`); for an enriched per-wallet feed that also carries realized PnL, use `GET /api/v1/activity?wallet=`.
 
 ## Candlesticks
 
@@ -174,6 +174,6 @@ See the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
 ## References
 
 - Recipes: [Chart a Market](https://docs.world.xyz/recipes/chart-market), [Trade History](https://docs.world.xyz/recipes/trade-history)
-- API: [Markets](https://docs.world.xyz/api/markets/markets), [Trades](https://docs.world.xyz/api/trades/trades), [WebSockets](https://docs.world.xyz/api/websockets/overview)
+- API: [Markets](https://docs.world.xyz/api/markets/markets), [Trades](https://docs.world.xyz/api/trades/trades), [Activity](https://docs.world.xyz/api/portfolio/activity), [WebSockets](https://docs.world.xyz/api/websockets/overview)
 - Concepts: [Data Model](https://docs.world.xyz/concepts/data-model)
 - Full field-level reference: World docs MCP (`https://docs.world.xyz/mcp`)

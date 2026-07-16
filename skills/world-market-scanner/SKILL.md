@@ -91,6 +91,18 @@ GET /api/v1/markets
   &cursor=100               # integer offset from previous response's cursor field (null = no more pages)
 ```
 
+### List categories and their tags
+```
+GET /api/v1/categories
+```
+Returns a category-to-tag-slugs map, e.g. `{ "categories": { "crypto": [...], "sports": [...] } }`. Use it to enumerate what's available before bucketing a scan.
+
+### List all tags
+```
+GET /api/v1/tags
+```
+Returns `{ "tags": [{ slug, label, category }] }` — the full tag vocabulary. Series and events each carry a `category` string and a `tags` array (a frequency like `5m` / `15m` / `1h` is a tag value, not a separate field), so bucket or filter scans on those fields in memory.
+
 ## Key Market Fields for Scanning
 
 | Field | Type | Use |
@@ -178,6 +190,16 @@ Scope any scan to a single series with `seriesTicker=WXBTC15M` (or `WXFIFAWCM26`
 ### Event scan
 Fetch a single event with all its markets: `GET /api/v1/event/{event_ticker}`. Useful for FIFA match events where you want all three outcome markets together.
 
+### By category or tag
+Discover the vocabulary with `GET /api/v1/categories` (or `GET /api/v1/tags`), then fetch events/markets and bucket by each object's `category` string and `tags` array in memory:
+
+```typescript
+const inTag = (e, tag) => (e.tags ?? []).includes(tag);
+const byCategory = (e, category) => e.category === category;
+```
+
+Combine with any price/time criterion above (e.g. cheapest long-shots within the `crypto` category, or all `15m` markets closing soon).
+
 ## Clarifying Questions Before Building
 
 Ask the user:
@@ -206,6 +228,6 @@ See the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
 ## References
 
 - Recipe: [Discover Markets](https://docs.world.xyz/recipes/discover-markets)
-- API: [Events](https://docs.world.xyz/api/events/events), [Markets](https://docs.world.xyz/api/markets/markets), [Series](https://docs.world.xyz/api/series/series)
+- API: [Events](https://docs.world.xyz/api/events/events), [Markets](https://docs.world.xyz/api/markets/markets), [Series](https://docs.world.xyz/api/series/series), [Categories](https://docs.world.xyz/api/taxonomy/categories), [Tags](https://docs.world.xyz/api/taxonomy/tags)
 - Concepts: [Data Model](https://docs.world.xyz/concepts/data-model), [Market Types](https://docs.world.xyz/concepts/market-types)
 - Full field-level reference: World docs MCP (`https://docs.world.xyz/mcp`)

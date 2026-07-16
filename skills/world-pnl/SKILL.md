@@ -11,7 +11,9 @@ metadata:
 
 ## Overview
 
-World is a Solana-native prediction-market protocol. This skill computes realized and unrealized P&L entirely from the World REST API — no onchain program reads. All position changes are inferred from this wallet's trade tape — see [Transfers and Cost Basis](#transfers-and-cost-basis) for the wallet-transfer caveats, and state that assumption to the user.
+World is a Solana-native prediction-market protocol. This skill computes realized and unrealized P&L from the World REST API, no onchain program reads.
+
+For plain **average-cost** P&L (the usual "am I up or down"), the API computes it for you: `GET /positions` returns unrealized P&L per open position and `GET /activity` returns realized P&L per event, both average-cost. Use those directly (see the Fast Path section below). The step-by-step method that follows reconstructs P&L from the trade tape and is what you need for **FIFO or LIFO** cost basis, which the API does not offer. Tape reconstruction assumes every position change is a trade; see [Transfers and Cost Basis](#transfers-and-cost-basis) for the caveats, and state that assumption to the user.
 
 ## Environment
 
@@ -21,6 +23,15 @@ World is a Solana-native prediction-market protocol. This skill computes realize
 | `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every request. Request one at https://docs.world.xyz/api-access/api-keys |
 
 Amounts are base units with **6 decimals** (divide by `1_000_000` for human-readable CASH or outcome-token quantities).
+
+## Fast Path
+
+If the user wants average cost (the default for "am I up or down"), skip the tape reconstruction:
+
+- **Unrealized:** `GET /positions?wallet={pubkey}` returns each open position with `unrealizedPnlUsd`, `unrealizedPnlPercent`, `avgEntryPrice`, `markPrice`, and `marketValueUsd`. Mark is the top-of-book midpoint; basis is average cost.
+- **Realized:** `GET /activity?wallet={pubkey}` returns the wallet's fills and redemptions, each closing row carrying `realizedPnlUsd` (`null` on buys), on the same average-cost basis. Paginate with `cursor`.
+
+Sum `realizedPnlUsd` across activity and `unrealizedPnlUsd` across positions for a wallet total. Amounts are base units (6 decimals). This matches the method in [How PnL Is Computed](https://docs.world.xyz/recipes/track-positions#how-pnl-is-computed). Use the manual method below only for FIFO/LIFO or when you need to control the accounting.
 
 ## Step 1 — Fetch Trade History
 
@@ -68,7 +79,8 @@ Key trade fields:
 
 | Field | Notes |
 |---|---|
-| `side` | `"buy_yes"`, `"buy_no"`, `"sell_yes"`, `"sell_no"` |
+| `kind` | `"swap"` (an AMM fill) or `"redeem"` (an outcome-token redemption) |
+| `side` | swaps: `"buy_yes"`, `"buy_no"`, `"sell_yes"`, `"sell_no"`; redeems: `"redeem_yes"`, `"redeem_no"` |
 | `inputAmount` | base units (6 dec) |
 | `outputAmount` | base units (6 dec) |
 | `marketTicker` | market this trade belongs to |
@@ -96,8 +108,10 @@ const lots = new Map<string, Lot[]>(); // key = `${marketTicker}:${outcome}`
 ```
 
 Outcome from `side`:
-- `buy_yes` / `sell_yes` → outcome `"yes"`
-- `buy_no`  / `sell_no`  → outcome `"no"`
+- `buy_yes` / `sell_yes` / `redeem_yes` → outcome `"yes"`
+- `buy_no`  / `sell_no`  / `redeem_no`  → outcome `"no"`
+
+A `redeem_*` row (`kind: "redeem"`) closes a position just like a sell: outcome tokens go in (`inputAmount`), CASH payout comes out (`outputAmount`). Treat it exactly like a sell in the lot accounting below.
 
 ### Cost-Basis Method
 
@@ -155,22 +169,25 @@ function consumeLots(openLots: Lot[], sellQty: number, method: "fifo"|"lifo"|"av
 
 ## Step 4 — Realized P&L
 
-Realized P&L accumulates from two sources:
+A lot books realized P&L when it closes. There are two ways it closes:
 
-### A. Explicit sells on the tape
+### A. Sells and redeems on the tape
+
+Both `sell_*` (`kind: "swap"`) and `redeem_*` (`kind: "redeem"`) rows close a position: outcome tokens in (`inputAmount`), CASH out (`outputAmount`). Redemptions, **including auto-redemption at settlement**, appear on the tape now, so most realized P&L comes straight off it.
 
 ```typescript
-const proceeds = Number(trade.outputAmount) / DECIMALS; // CASH received
-const basis    = consumeLots(openLots, sellQty, method);
+const closeQty = Number(trade.inputAmount) / DECIMALS;   // outcome tokens closed
+const proceeds = Number(trade.outputAmount) / DECIMALS;  // CASH received
+const basis    = consumeLots(openLots, closeQty, method);
 realizedPnl   += proceeds - basis;
 ```
 
-### B. Resolution (settlement)
+### B. Fallback: lots still open in a resolved market
 
-When a market resolves, any remaining open lots redeem at the settlement value. Fetch market state from the API:
+Only if a lot remains open in a `determined` / `finalized` market with **no** matching `redeem_*` row on the tape, settle it from the market's resolution:
 
 ```
-GET /api/v1/market/{ticker}   // single market; or list resolved markets via /api/v1/markets filtered by status
+GET /api/v1/market/{ticker}   // or list resolved markets via /api/v1/markets?status=
 ```
 
 Resolution payout per outcome token:
@@ -179,22 +196,18 @@ Resolution payout per outcome token:
 |---|---|---|---|
 | `"yes"` | `null` | `1.0` CASH | `0.0` CASH |
 | `"no"` | `null` | `0.0` CASH | `1.0` CASH |
-| `"yes"` or `"no"` | set (0–10 000) | `scalarOutcomePct / 10_000` | `(10_000 − scalarOutcomePct) / 10_000` |
+| `"yes"` or `"no"` | set (0–10 000) | `scalarOutcomePct / 10_000` | `(10_000 - scalarOutcomePct) / 10_000` |
 
-> **Scalar detection:** key off `scalarOutcomePct != null`, not a `"scalar"` result string. The `result` field only takes values `"yes"`, `"no"`, or `""` — there is no `"scalar"` literal. Unrealized marking applies to markets with `status === "active"` only.
-
-Infer realized P&L from still-open lots in resolved markets:
+> **Scalar detection:** key off `scalarOutcomePct != null`, not a `"scalar"` result string. The `result` field only takes values `"yes"`, `"no"`, or `""` — there is no `"scalar"` literal.
 
 ```typescript
-// market.status is "determined" or "finalized"
+// market.status is "determined" or "finalized", and the lot has no redeem row
 const settlementValue = resolvedPayout(market.result, market.accounts[CASH_MINT].scalarOutcomePct, outcome);
 for (const lot of openLots) {
   realizedPnl += lot.qty * settlementValue - lot.qty * lot.costPerToken;
 }
-openLots.length = 0; // all lots consumed at settlement
+openLots.length = 0;
 ```
-
-> Auto-redemption sends payout to the wallet's CASH ATA automatically — infer the settlement from the markets API as shown above. Manual redemptions already appear on the trade tape as `sell_yes` / `sell_no` and are handled by path A above.
 
 ## Step 5 — Unrealized P&L
 
@@ -248,8 +261,8 @@ To handle transfers accurately, reconcile against the wallet's actual onchain ba
 
 See the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
 
-- **A resolved market pays both sides** — scalar outcome (event canceled or voided): `scalarOutcomePct` is set and both YES and NO redeem proportionally. Handle it in the settlement step.
-- **Realized total looks low for matured positions** — auto-redemption payout doesn't appear on the trade tape; infer it from the resolution (`result` / `scalarOutcomePct`) applied to the still-open quantity.
+- **A resolved market pays both sides** — scalar outcome (event canceled or voided): `scalarOutcomePct` is set and both YES and NO redeem proportionally.
+- **A matured position isn't showing realized P&L** — redemptions now appear on the tape as `redeem_*` rows (`kind: "redeem"`); process those like sells. Only fall back to resolution inference for a lot that has no redeem row.
 - **`429` rate limit** — back off and retry, and ensure a valid `WORLD_API_KEY` is set.
 
 ## Sibling Skills
