@@ -80,7 +80,7 @@ Buying and selling are the same API call. Mint direction determines the action:
 | **Buy NO** | CASH (or any SPL) | `noMint` |
 | **Sell / decrease** | outcome mint held | CASH |
 
-`inputMint` and `outputMint` are token **mint addresses**, not market tickers — the Trade API works in mints. Finding a market's `yesMint` / `noMint` is part of this skill: the **Complete Buy** below discovers the active market and reads the mint from `accounts[CASH_MINT]`. Prefer that account-map path when discovering a market; orderbook `yesMint` / `noMint` are equivalent when they come from the same market. You don't need another skill for a basic buy or sell — reach for `world-market-scanner` only for advanced multi-market filtering or scanning.
+`inputMint` and `outputMint` are token **mint addresses**, not market tickers — the Trade API works in mints. Finding a market's `yesMint` / `noMint` is part of this skill: the **Complete Buy** below discovers the active market and reads the mint from `accounts[CASH_MINT]`. When the user hands you a specific market ticker or an outcome mint, resolve it directly with `GET /api/v1/market/{ticker}` or `GET /api/v1/market/by-mint/{mint}` and read `accounts[CASH_MINT]` from the result, skipping the event list. Prefer that account-map path when discovering a market; orderbook `yesMint` / `noMint` are equivalent when they come from the same market. You don't need another skill for a basic buy or sell — reach for `world-market-scanner` only for advanced multi-market filtering or scanning.
 
 **Required parameters on every call:**
 

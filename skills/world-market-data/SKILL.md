@@ -62,7 +62,7 @@ This skill is read-only and has no `/order` — to **place** the trade, load **`
 
 ## Top-of-Book on the Market Object
 
-The market object itself carries snapshot prices: `yesBid`, `yesAsk`, `noBid`, `noAsk` (string, price in `[0, 1]`). Read them from `/api/v1/market/{ticker}` for a lightweight quote without a separate orderbook call.
+The market object itself carries snapshot prices: `yesBid`, `yesAsk`, `noBid`, `noAsk` (string, price in `[0, 1]`). Read them from `/api/v1/market/{ticker}` (or `/api/v1/market/by-mint/{mint}` when you have an outcome mint instead of a ticker) for a lightweight quote without a separate orderbook call.
 
 ## Trade History
 
@@ -83,7 +83,7 @@ GET /api/v1/trades/by-market/{market_ticker}
 | `wallet` | filter by signer address |
 | `mint` | filter by input or output mint address |
 
-Key trade fields: `side` (`buy_yes`, `buy_no`, `sell_yes`, `sell_no`), `inputAmount`/`outputAmount` (base units, 6 decimals), `blockTimestamp` (Unix seconds), `signers`.
+Key trade fields: `kind` (`swap` or `redeem`), `side` (swaps: `buy_yes`/`buy_no`/`sell_yes`/`sell_no`; redeems: `redeem_yes`/`redeem_no`), `inputAmount`/`outputAmount` (base units, 6 decimals), `blockTimestamp` (Unix seconds), `signers`. Redemptions appear inline (`kind: "redeem"`, with `receiver` and `isAutoRedeem`); for an enriched per-wallet feed that also carries realized PnL, use `GET /api/v1/activity?wallet=`.
 
 ## Candlesticks
 
@@ -174,6 +174,6 @@ See the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
 ## References
 
 - Recipes: [Chart a Market](https://docs.world.xyz/recipes/chart-market), [Trade History](https://docs.world.xyz/recipes/trade-history)
-- API: [Markets](https://docs.world.xyz/api/markets/markets), [Trades](https://docs.world.xyz/api/trades/trades), [WebSockets](https://docs.world.xyz/api/websockets/overview)
+- API: [Markets](https://docs.world.xyz/api/markets/markets), [Trades](https://docs.world.xyz/api/trades/trades), [Activity](https://docs.world.xyz/api/portfolio/activity), [WebSockets](https://docs.world.xyz/api/websockets/overview)
 - Concepts: [Data Model](https://docs.world.xyz/concepts/data-model)
 - Full field-level reference: World docs MCP (`https://docs.world.xyz/mcp`)
