@@ -77,7 +77,7 @@ const { markets } = await fetch(`${API_BASE}/api/v1/filter_outcome_mints`, {
 // Each market's accounts[CASH_MINT].yesMint / .noMint tells you which side a held mint is.
 ```
 
-The response returns full market objects for the mints that are World outcome tokens (others dropped). Use this only when `/positions` doesn't fit; for a wallet snapshot, prefer `/positions`.
+The response returns full market objects for the mints that are World outcome tokens (others dropped). Use this only when `/positions` doesn't fit; for a wallet snapshot, prefer `/positions`. For a **single** mint, `GET /api/v1/market/by-mint/{mint}` returns just that market.
 
 ## Asks Before Building
 

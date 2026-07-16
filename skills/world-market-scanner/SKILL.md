@@ -91,6 +91,13 @@ GET /api/v1/markets
   &cursor=100               # integer offset from previous response's cursor field (null = no more pages)
 ```
 
+### Get a single market (by ticker or mint)
+```
+GET /api/v1/market/{ticker}
+GET /api/v1/market/by-mint/{mint_address}   # mint = YES or NO outcome-token mint (base58)
+```
+Returns one market object. Use `by-mint` to resolve an outcome token you already hold or were handed (from a wallet, a link, or a scan result) back to its market; use the ticker form when you already have the ticker. To classify **many** mints at once, use `POST /api/v1/filter_outcome_mints` instead.
+
 ### List categories and their tags
 ```
 GET /api/v1/categories

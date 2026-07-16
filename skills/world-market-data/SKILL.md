@@ -62,7 +62,7 @@ This skill is read-only and has no `/order` — to **place** the trade, load **`
 
 ## Top-of-Book on the Market Object
 
-The market object itself carries snapshot prices: `yesBid`, `yesAsk`, `noBid`, `noAsk` (string, price in `[0, 1]`). Read them from `/api/v1/market/{ticker}` for a lightweight quote without a separate orderbook call.
+The market object itself carries snapshot prices: `yesBid`, `yesAsk`, `noBid`, `noAsk` (string, price in `[0, 1]`). Read them from `/api/v1/market/{ticker}` (or `/api/v1/market/by-mint/{mint}` when you have an outcome mint instead of a ticker) for a lightweight quote without a separate orderbook call.
 
 ## Trade History
 
