@@ -1,7 +1,7 @@
 ---
 name: world-trading
-description: Place a trade on a World prediction market — buy, sell, take, or exit a position — INCLUDING finding the market to act on. The skill for any request to buy/sell/take/exit a position, e.g. "find the current BTC 15-min market and buy the favorite", "take a DRAW position on a World Cup match", "buy YES on X", "sell my position", "take the favorite". It runs the whole trade in one skill end to end — locate the market, read its outcome mint, then /order → sign → send → confirm. No other skill is needed to complete a trade — start here for anything that buys or sells. (For screening many markets by a criterion see world-market-scanner; live prices world-market-data; holdings world-portfolio; P&L world-pnl; builder fees world-platform-fees.)
-compatibility: Requires network access and a World API key (x-api-key header), plus a Solana wallet, an RPC endpoint, and @solana/web3.js to sign and send transactions.
+description: Execute a trade on a World prediction market — buy, sell, exit, or redeem — once the market and side are known. Use for "buy YES on <market>", "put 5 CASH on NO", "sell my position", "exit this trade". Takes an outcome mint (or a market ticker to resolve) and runs /order → sign → submit to Lander → confirm. If the market or side still has to be *chosen* — "buy the favorite", "find a market about X and buy into it" — select it with world-market-scanner first, then come here to execute. (Prices and orderbook: world-market-data; holdings and P&L: world-portfolio; builder fees: world-platform-fees.)
+compatibility: Requires network access, a World API key (x-api-key header), a Solana RPC endpoint, and a signer that can decode and sign a Solana v1 transaction, in any language. The TypeScript reference snippets use @solana/kit (and @solana-program/token-2022 for manual redemption).
 metadata:
   version: 0.1.0
   author: World
@@ -11,270 +11,319 @@ metadata:
 
 ## Overview
 
-World is a Solana-native prediction-market protocol. Trading goes through the World Trade API (`/order`): a buy and a sell are the same endpoint with the mint direction reversed. The only Solana operations you perform directly are signing and sending the transaction the API returns, and (where needed) SPL token-account reads.
+World is a Solana-native, self-custodial prediction market. Every trade is one call to `GET /order` on the Order API, which returns a quote and a base64 transaction. Sign it with the user's wallet, submit it to Lander, and confirm it on your own RPC. A buy and a sell use the same endpoint with the mints swapped.
 
-**This skill is self-contained for the buy/sell/trade flow.** It includes the small amount of market discovery a trade needs, so you can go from a request like "buy the BTC favorite" to a confirmed trade **without loading another skill** — the **Complete Buy** section below shows the whole path end to end.
+```
+/order (quote + transaction) → sign → submit to Lander → confirm on your own RPC
+```
 
-## Build Checklist (do not skip)
+This skill executes a trade on a market that is already chosen. It does not pick markets.
 
-Every buy must get all four right:
+Most users buy outcome tokens and hold them until the market resolves. Winning tokens then settle automatically (see [Redemption](#redemption)), so there is no sell or redeem step to build. Some users trade the price instead, buying and selling before the market resolves. Sell only when the user asks to exit early, with words like "sell", "exit", or "take profit". "Sell", "exit", "cash out", and "redeem" all end in the same `/order` call: outcome token in, CASH out. Before the market resolves, that needs a bid. After it resolves, the payout normally arrives on its own (see [Redemption](#redemption)); redeem by hand only if the wallet still holds the tokens.
 
-1. **Buy with CASH.** `inputMint = CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH` (the settlement mint); `outputMint` = the YES or NO mint.
-2. **Amounts are scaled integers**, passed as strings. Multiply by the token's decimals: CASH and outcome tokens are **6 decimals** (`0.1 CASH → "100000"`), SOL is **9**.
-3. **`x-api-key` header on every request** — REST and WebSocket.
-4. **`dynamicComputeUnitLimit=true` on every `/order` call** — orders fail without it.
-5. **Resolve outcome mints from market metadata.** Prefer `market.accounts[CASH_MINT].yesMint` or `market.accounts[CASH_MINT].noMint` during discovery; it is the canonical metadata path and does not require an orderbook fetch. If you already fetched an orderbook for the same market, its `yesMint` / `noMint` are equivalent and safe to use. Do not invent flat fields that are not returned by the API.
-6. **"Favorite" means higher probability.** The market-favored side is the one with the higher YES/NO price — not the cheaper one. Scoring is in **Choosing the Favorite** below.
-7. **Tournament favorites are a price argmax.** For one-market-per-team events (e.g. FIFA World Cup tournament winner), filter to the right event, then pick the highest-YES-price market. Title/team-name text only filters candidates; never let it outrank a higher YES price. See **Choosing the Favorite** below.
+## Build Checklist
 
-## Position Lifecycle: Buy, Sell, Redeem
+1. **Check the market is `active`.** Only `status: "active"` accepts trades. A market with no live quotes returns `status: "inactive"` and has no routes until liquidity returns.
+2. **Buy with CASH.** Set `inputMint` to CASH (`CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH`), the settlement mint, and `outputMint` to the market's YES or NO mint. CASH is the lowest-latency path. Any other SPL token works as input, routed through CASH, at about 50ms extra.
+3. **Read the mints from the market**, at `market.accounts[CASH_MINT].yesMint` or `.noMint`. Never guess a mint.
+4. **Pass amounts as scaled integer strings.** CASH and outcome tokens have 6 decimals (`0.1 CASH` is `"100000"`). SOL has 9.
+5. **Send `x-api-key` on every request**, including to Lander.
+6. **Set `dynamicComputeUnitLimit=true` on every `/order` call.**
+7. **Set `transactionVersion=v1` on every `/order` call.** The default is `v0`. Sign it without filling the empty signature slot that Lander adds (kit: `partiallySignTransaction`). Lander accepts either version.
+8. **Submit to Lander with `skipPreflight: true`**, then **confirm on your own RPC**. Lander implements `sendTransaction` only.
 
-This is the mental model to get right before building.
+## Services and Credentials
 
-While a market is **active**, a user can:
+| Service | URL |
+|---|---|
+| Metadata API (markets, positions) | `https://api.world.xyz` |
+| Order API (`/order`) | `https://quote-api.world.xyz` |
+| Lander (submit transactions) | `https://lander.world.xyz` |
 
-- **Buy** YES or NO outcome tokens to open or grow a position — including buying more at different prices over time, which builds an average entry.
-- **Sell** those tokens back to CASH at the current market price **any time before the market resolves** — to take profit, cut a loss, or exit a changed view. Selling stands on its own; it does not depend on resolution.
+A trade needs three things from your app:
+- **A World API key**, sent as `x-api-key` on every request. Request one at https://docs.world.xyz/api-access/api-keys
+- **A Solana RPC endpoint** for reads and confirmation.
+- **A signer for the user's wallet** that can sign the transaction bytes. A private key, a secrets manager, a hardware wallet, or a custody service all work. Where the key comes from is up to your app.
 
-A **sell** and a **redemption** are the same `/order` call — outcome mint in, CASH out. The difference is only *when* and *at what price*:
+## What Any Implementation Must Do
 
-- **Sell (market is `active`):** the user receives the current market price.
-- **Redemption (market resolved):** the user receives the fixed settlement value — a winning token is worth 1 CASH, a losing token is worth 0, and a scalar outcome redeems for a proportional amount.
+These steps are the same in every language:
 
-When a market resolves, winning tokens **redeem automatically** to the user's CASH account. This is the default for essentially every wallet, so most apps never build a redemption step at all. The manual redemption flow below applies only to the rare wallet that has turned auto-redemption off.
+1. **Request the order.** `GET /order` on the Order API with `userPublicKey`, `inputMint`, `outputMint`, `amount`, `dynamicComputeUnitLimit=true`, and `transactionVersion=v1`. Send `x-api-key`.
+2. **Decode `order.transaction`.** It is base64. A v1 transaction uses a different binary encoding from v0, so decode it with a library that supports v1.
+3. **Sign it as `userPublicKey`**, and leave the other signature slot empty. Lander adds that signature, so a check that every signature is present fails.
+4. **Submit it to Lander** with the standard JSON-RPC `sendTransaction` method, the transaction as base64, and `skipPreflight: true`:
 
-## Environment
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "sendTransaction",
+     "params": ["<base64 signed transaction>", { "encoding": "base64", "skipPreflight": true, "maxRetries": 2 }]
+   }
+   ```
+
+   The response's `result` is the signature.
+5. **Confirm on your own RPC.** Poll `getSignatureStatuses` until the status is `confirmed` or `finalized`. Fail if `err` is set. Treat the transaction as expired once `getBlockHeight` passes `order.lastValidBlockHeight`.
+
+## TypeScript Reference
+
+The TypeScript snippets below use `@solana/kit` and are one script. The imports, constants, `headers`, `lander`, `rpc`, and `wallet` here carry through every later snippet, so each one shows only its own new code. `wallet` is a kit `KeyPairSigner`: `wallet.address` is the public key and `wallet.keyPair` is the key pair that signs.
+
+This example loads a base58 private key and the other values from environment variables. `import 'dotenv/config'` reads `.env` from the current directory, and `node --env-file=<path>` loads one from another path. Any other way of supplying the same values works.
 
 | Variable | Value |
 |---|---|
-| `WORLD_TRADE_API_URL` | `https://quote-api.world.xyz` |
-| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz` |
-| `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every request. Request one at https://docs.world.xyz/api-access/api-keys |
-| `RPC_URL` | your Solana RPC endpoint |
-| `SOLANA_PRIVATE_KEY` | base58-encoded private key |
-
-**CASH mint:** `CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH` (6 decimals — the settlement stablecoin).
-
-**Load the signer** from `SOLANA_PRIVATE_KEY` with this exact line — `bs58.decode`, not `Buffer.from(key, "base58")` and not `JSON.parse(key)` (both crash):
+| `WORLD_API_KEY` | Your World API key. |
+| `SOLANA_PRIVATE_KEY` | base58-encoded private key. |
+| `RPC_URL` | Your Solana RPC endpoint. |
 
 ```typescript
-import { Keypair } from "@solana/web3.js";
-import bs58 from "bs58";
+import 'dotenv/config';
+import {
+  createKeyPairSignerFromBytes,
+  createSolanaRpc,
+  getBase58Encoder,
+  getBase64Encoder,
+  getBase64EncodedWireTransaction,
+  getTransactionDecoder,
+  partiallySignTransaction,
+} from '@solana/kit';
 
-const wallet = Keypair.fromSecretKey(bs58.decode(process.env.SOLANA_PRIVATE_KEY!));
+const API_BASE = 'https://api.world.xyz';
+const TRADE_API_BASE = 'https://quote-api.world.xyz';
+const LANDER_URL = 'https://lander.world.xyz';
+const CASH_MINT = 'CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH';
+
+const API_KEY = process.env.WORLD_API_KEY;
+if (!API_KEY) throw new Error('WORLD_API_KEY is required');
+if (!process.env.SOLANA_PRIVATE_KEY) throw new Error('SOLANA_PRIVATE_KEY is required');
+if (!process.env.RPC_URL) throw new Error('RPC_URL is required');
+
+const headers: HeadersInit = { 'x-api-key': API_KEY };
+
+// Lander submits transactions. Your own RPC reads onchain state and confirms.
+const lander = createSolanaRpc(LANDER_URL, { headers: { 'x-api-key': API_KEY } });
+const rpc = createSolanaRpc(process.env.RPC_URL);
+const wallet = await createKeyPairSignerFromBytes(
+  getBase58Encoder().encode(process.env.SOLANA_PRIVATE_KEY),
+);
 ```
 
-## Trade Gate
+## Resolve the Outcome Mint
 
-Submit orders only when `market.status === "active"`. Markets move through `initialized → active → determined → finalized`; only `active` accepts trades. Check status before every order. Market `status` and `redemptionStatus` are fetched from the Metadata API (`WORLD_PREDICTION_MARKETS_API_URL`) — see the `world-market-data` skill for details.
-
-For geo-restrictions, see [`/countries`](https://docs.world.xyz/countries). Geo-blocking is a builder responsibility — failure to enforce may result in API access revocation.
-
-## The `/order` Flow
-
-Buying and selling are the same API call. Mint direction determines the action:
-
-| Operation | `inputMint` | `outputMint` |
-|---|---|---|
-| **Buy YES** | CASH (or any SPL) | `yesMint` |
-| **Buy NO** | CASH (or any SPL) | `noMint` |
-| **Sell / decrease** | outcome mint held | CASH |
-
-`inputMint` and `outputMint` are token **mint addresses**, not market tickers — the Trade API works in mints. Finding a market's `yesMint` / `noMint` is part of this skill: the **Complete Buy** below discovers the active market and reads the mint from `accounts[CASH_MINT]`. When the user hands you a specific market ticker or an outcome mint, resolve it directly with `GET /api/v1/market/{ticker}` or `GET /api/v1/market/by-mint/{mint}` and read `accounts[CASH_MINT]` from the result, skipping the event list. Prefer that account-map path when discovering a market; orderbook `yesMint` / `noMint` are equivalent when they come from the same market. You don't need another skill for a basic buy or sell — reach for `world-market-scanner` only for advanced multi-market filtering or scanning.
-
-**Required parameters on every call:**
-
-```
-GET ${WORLD_TRADE_API_URL}/order
-  ?userPublicKey=<wallet>
-  &inputMint=<mint>
-  &outputMint=<mint>
-  &amount=<scaled integer>
-  &dynamicComputeUnitLimit=true        ← always include for reliable execution
-```
-
-`amount` is the input token amount in its native decimals (6 for CASH, 9 for SOL; outcome tokens are 6 decimals). An outcome-token price is a number in `[0, 1]` denominated in CASH — read it as both the cost in CASH to buy one token and the market's implied probability of that outcome (it redeems for 1 CASH if it wins, 0 if it loses). It is not the underlying asset's dollar price: a BTC market's YES might be `0.55` while BTC itself trades near $65,000.
-
-**Fractional amounts.** Every current market accepts fractional outcome tokens, so position sizes don't have to be whole numbers. (Each market carries a `fractionalTradingEnabled` flag; read it only if you need to confirm.)
-
-**Slippage — two separate controls; don't mix them up:**
-
-- **`predictionMarketSlippageBps`** protects the **outcome-token price** (the prediction-market fill). This is the one for any YES/NO buy or sell — what you want ~99% of the time, **including CASH-funded trades**.
-- **`slippageBps`** protects only the **input → CASH swap**, and only when you pay with a **non-CASH** token (SOL, BONK, …). On a CASH-funded trade it does nothing.
-
-Rule of thumb: protecting the outcome-token fill → `predictionMarketSlippageBps`; protecting a non-CASH payment's conversion → `slippageBps`. Leave either unset for the `"auto"` default.
-
-When `inputMint` is any token other than CASH, the API routes `Input → CASH → Outcome` in a single transaction, adding ~50ms. Using CASH directly is the lowest-latency path.
-
-## Choosing the Favorite
-
-For prompts like "buy the favorite" or "whichever side the market thinks will win", compare the YES and NO prices and choose the **higher** probability side.
-
-Recommended scoring:
+Given a market ticker, fetch the market, check it is tradable, and read its mints.
 
 ```typescript
-function sidePrice(bid: unknown, ask: unknown): number | null {
-  const b = typeof bid === "string" ? Number(bid) : bid;
-  const a = typeof ask === "string" ? Number(ask) : ask;
-  if (typeof b === "number" && Number.isFinite(b) && typeof a === "number" && Number.isFinite(a)) return (b + a) / 2;
-  if (typeof a === "number" && Number.isFinite(a)) return a;
-  if (typeof b === "number" && Number.isFinite(b)) return b;
-  return null;
-}
+// ticker: the chosen market's ticker, for example from world-market-scanner.
+const market = await fetch(`${API_BASE}/api/v1/market/${ticker}`, { headers }).then((r) => r.json());
+if (market.status !== 'active') throw new Error(`Market is ${market.status}, not tradable`);
 
-const yesPrice = sidePrice(market.yesBid, market.yesAsk);
-const noPrice = sidePrice(market.noBid, market.noAsk);
-const side = noPrice != null && (yesPrice == null || noPrice > yesPrice) ? "no" : "yes";
-const outcomeMint =
-  side === "yes"
-    ? market.accounts[CASH_MINT].yesMint
-    : market.accounts[CASH_MINT].noMint;
+const { yesMint, noMint } = market.accounts[CASH_MINT];
 ```
 
-If you fetch an orderbook to estimate the live top of book, use `orderbook.yes.bid` / `orderbook.yes.ask` and `orderbook.no.bid` / `orderbook.no.ask` for the price comparison. Prefer `market.accounts[CASH_MINT].yesMint` / `.noMint` for mint selection during discovery; if the orderbook came from the same market, its `yesMint` / `noMint` are equivalent.
+If you start from a mint, `GET /api/v1/market/by-mint/{mint}` returns the market (404 if it is not a World outcome mint).
 
-For tournament-winner or "which team is favored" prompts, the favorite is the single team market with the highest YES probability. After you have narrowed to the right event/series, rank only by price:
+## Buy
 
 ```typescript
-function yesProbability(market: any): number | null {
-  return sidePrice(market.yesBid, market.yesAsk);
-}
+const params = new URLSearchParams({
+  userPublicKey: wallet.address,
+  inputMint: CASH_MINT,
+  outputMint: yesMint,            // or noMint
+  amount: '100000',               // 0.1 CASH
+  dynamicComputeUnitLimit: 'true',
+  transactionVersion: 'v1',
+});
 
-const candidates = event.markets.filter((m: any) => m.status === "active" && m.accounts?.[CASH_MINT]?.yesMint);
-const favorite = candidates
-  .map((market: any) => ({ market, p: yesProbability(market) }))
-  .filter((x: any) => x.p != null)
-  .sort((a: any, b: any) => b.p - a.p)[0];
-if (!favorite) throw new Error("no priced tournament-winner market");
-const outcomeMint = favorite.market.accounts[CASH_MINT].yesMint;
+const res = await fetch(`${TRADE_API_BASE}/order?${params}`, { headers });
+const order = await res.json();
+if (!res.ok) throw new Error(`Order failed (${res.status}): ${JSON.stringify(order)}`);
+
+// order.transaction (base64, signed in Sign and Submit), order.lastValidBlockHeight,
+// order.inAmount, order.outAmount, order.minOutAmount, order.slippageBps, order.priceImpactPct
 ```
 
-Do not sort tournament-winner candidates primarily by title words such as "World Cup", "winner", team code, or country name. Those words help find the event, but the chosen team must be the price argmax.
+`outAmount` is the quoted output and `minOutAmount` is the floor. The fill can land below the quote, anywhere down to `minOutAmount`. To learn how many outcome tokens the wallet received, read the `size` from `GET /api/v1/positions` or the wallet's token account after the transaction confirms, and do not use `outAmount`.
 
-## Complete Buy: Discover → Order → Confirm
+To pay with another token, change only `inputMint` and `amount`, scaled to that token's decimals (native SOL is `So11111111111111111111111111111111111111112`, with 9). `/order` routes input → CASH → outcome token in a single transaction.
 
-One copy-pasteable buy on the active BTC 15-minute market. It bakes in the checklist items above.
+## Sell
+
+Swap the mints. Set `inputMint` to the outcome mint, `outputMint` to CASH (or any SPL token), and `amount` to outcome-token units (6 decimals).
+
+You can sell only while the market has a bid. A market with an ask and no bid returns `route_not_found`. `GET /api/v1/market/{ticker}/orderbook` returns `yes` and `no`, each with top-of-book `bid` and `ask` prices (a number, or `null` when that side has no quote). Both `yes` and `no` are `null` for a market with no live quote.
+
+To exit a whole position, pass the wallet's full balance. `GET /api/v1/positions?wallet=<pubkey>&marketTicker=<ticker>` returns `{ positions: [...] }`, where each entry has `outcomeMint` and `size`, the net outcome tokens held in raw base units as a string. You can also read the balance from the wallet's outcome token account over RPC.
 
 ```typescript
-import "dotenv/config";
-import { Connection, Keypair, VersionedTransaction } from "@solana/web3.js";
-import bs58 from "bs58";
-
-const API_BASE = process.env.WORLD_PREDICTION_MARKETS_API_URL!;   // https://api.world.xyz  (no trailing slash)
-const TRADE_API_BASE = process.env.WORLD_TRADE_API_URL!;          // https://quote-api.world.xyz
-const headers = { "x-api-key": process.env.WORLD_API_KEY! };       // on every request
-const CASH_MINT = "CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH"; // inputMint when buying (6 decimals)
-
-const connection = new Connection(process.env.RPC_URL!, "confirmed");
-const wallet = Keypair.fromSecretKey(bs58.decode(process.env.SOLANA_PRIVATE_KEY!));
-
-// 1. Discover an active market; choose the higher-priced YES/NO side.
-const { events } = await fetch(
-  `${API_BASE}/api/v1/events?withNestedMarkets=true&status=active&seriesTicker=WXBTC15M`,
+const { positions } = await fetch(
+  `${API_BASE}/api/v1/positions?wallet=${wallet.address}&marketTicker=${ticker}`,
   { headers },
 ).then((r) => r.json());
-const market = events?.[0]?.markets?.[0];   // BTC: one market per event. Multi-outcome events (sports): pick by intent — see "Selecting the right market" below
-if (!market || market.status !== "active") throw new Error("no active market");
-// Favorite = higher-priced side. sidePrice() is defined in "Choosing the Favorite" above (include it when running standalone).
-const yesP = sidePrice(market.yesBid, market.yesAsk);
-const noP = sidePrice(market.noBid, market.noAsk);
-const side = noP != null && (yesP == null || noP > yesP) ? "no" : "yes";
-const outcomeMint = side === "yes"
-  ? market.accounts[CASH_MINT].yesMint
-  : market.accounts[CASH_MINT].noMint;
+const positionSize = positions.find((p: any) => p.outcomeMint === yesMint)?.size;
+if (!positionSize) throw new Error('No position to sell');
 
-// 2. Build the order. amount is a scaled integer: 0.1 CASH = 0.1 * 1e6 = 100000.
 const params = new URLSearchParams({
-  userPublicKey: wallet.publicKey.toBase58(),
-  inputMint: CASH_MINT,            // buy with CASH
-  outputMint: outcomeMint,         // the YES (or NO) mint
-  amount: "100000",                // 0.1 CASH, 6 decimals
-  dynamicComputeUnitLimit: "true", // required — orders fail without it
+  userPublicKey: wallet.address,
+  inputMint: yesMint,
+  outputMint: CASH_MINT,
+  amount: positionSize,           // base-unit string; half of it is a partial sell
+  dynamicComputeUnitLimit: 'true',
+  transactionVersion: 'v1',
 });
-const order = await fetch(`${TRADE_API_BASE}/order?${params}`, { headers }).then((r) => r.json());
 
-// 3. Deserialize, sign, send, confirm by signature.
-const tx = VersionedTransaction.deserialize(Buffer.from(order.transaction, "base64"));
-tx.sign([wallet]);
-const signature = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 2 });
-await connection.confirmTransaction({
-  signature,
-  blockhash: tx.message.recentBlockhash,
-  lastValidBlockHeight: order.lastValidBlockHeight,
-});
-console.log(`Bought ${outcomeMint} — ${signature}`);
+const res = await fetch(`${TRADE_API_BASE}/order?${params}`, { headers });
+const order = await res.json();
+if (!res.ok) throw new Error(`Order failed (${res.status}): ${JSON.stringify(order)}`);
 ```
 
-### Selecting the right market within an event
+Then sign and submit this `order` exactly as in [Sign and Submit](#sign-and-submit), using the same `wallet`, `lander`, and `rpc`.
 
-An event can hold multiple markets — one per outcome. **Never assume `markets[0]`.** Pick the market matching the user's intended outcome (by `title` / metadata), then trade its mint from `accounts[CASH_MINT].yesMint` / `.noMint`. The shape depends on the category:
+## Sign and Submit
 
-- **Crypto** (e.g. BTC price markets): typically a single binary market — YES/NO on a price condition (close ≥ open = "up"). Choose YES or NO.
-- **Sports:** usually several markets, one per outcome — but the set varies by sport: two competitors, a three-way with a draw (e.g. football/soccer), or one market per competitor (tournament winners). A draw exists only in some sports (football/soccer yes; tennis no). Don't assume a draw or a fixed count — match the user's intent.
-- **FIFA World Cup tournament winner (`WXFIFAWCW26`):** one event (`WXFIFAWCW26-FINAL`) with one market per qualified team. To take the favorite, inspect all active team markets and buy YES on the market with the highest YES price.
+The TypeScript version of the steps in [What Any Implementation Must Do](#what-any-implementation-must-do): decode the order's transaction, sign it, submit it to Lander, then poll your own RPC until it confirms or `order.lastValidBlockHeight` passes.
 
-Sports structures differ and new ones launch regularly. **Before selecting a market for a series you haven't hardcoded, load `concepts/market-types` now** for the exact markets, fields, and values of that series. Don't hardcode team codes or assume every sport has a draw.
+```typescript
+const transaction = getTransactionDecoder().decode(
+  getBase64Encoder().encode(order.transaction),
+);
+const signed = await partiallySignTransaction([wallet.keyPair], transaction);
 
-## Sign and Send (synchronous)
+const signature = await lander
+  .sendTransaction(getBase64EncodedWireTransaction(signed), {
+    encoding: 'base64',
+    skipPreflight: true,
+    maxRetries: 2n,
+  })
+  .send();
 
-Orders are synchronous: deserialize the base64 `order.transaction`, `sign([wallet])`, `sendRawTransaction`, then `confirmTransaction` using `order.lastValidBlockHeight` (shown in the complete buy above). The confirmed signature is your proof the trade landed — there is no status to poll.
+let confirmed = false;
+while (!confirmed) {
+  const { value: [status] } = await rpc.getSignatureStatuses([signature]).send();
+  if (status?.err) throw new Error(`Transaction failed: ${JSON.stringify(status.err, (_, v) => (typeof v === 'bigint' ? v.toString() : v))}`);
+
+  if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') {
+    confirmed = true;
+  } else if ((await rpc.getBlockHeight().send()) > BigInt(order.lastValidBlockHeight)) {
+    throw new Error('Transaction expired before it landed');
+  } else {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+```
+
+- **Sign with `partiallySignTransaction`.** The order's transaction names a signer you do not hold, and Lander adds that signature. `signTransaction` throws because that slot is empty.
+- **Submit to Lander, not a public RPC.** Without Lander's signature the transaction never lands.
+- **Set `skipPreflight: true`.** Preflight simulation runs against state that can change before the transaction lands.
+- **Send Jito bundles to `https://lander.world.xyz/jito`** (`sendBundle`, up to five transactions per bundle, same API key). Set `forJitoBundle=true` on `/order` only when the order will go out in a bundle.
+
+## v0 Fallback
+
+v1 is recommended. Request `transactionVersion=v0` (the default) only when your signing library cannot produce a v1 signature. The submission flow above is unchanged.
+
+`@solana/web3.js` 1.x cannot decode a v1 transaction and throws `Serialization of version 1 transaction messages is not supported`. Use `@solana/kit`, or request `v0`.
+
+## Slippage and Price Impact
+
+An order has a slippage cap and two price-impact limits. Pass these on `/order`:
+
+| Parameter | What it does |
+|---|---|
+| `slippageBps` | Max slippage in basis points (`50` is 0.5%). One cap governs both legs. Omit it to use the server's default. |
+| `priceImpactTolerancePct` | Rejects the order if the route's price impact, both legs, exceeds this percentage (`10` is 10%). The server picks a threshold if omitted. |
+| `maxOutcomeAbsolutePriceImpact` | Max absolute move in the outcome price (a probability in `[0, 1]`) away from top of book, as a decimal string (`"0.01"` is one cent). Prediction-market leg only. A default applies if omitted. |
+
+Both legs of a non-CASH-input trade settle in a single atomic transaction. If either leg fails, the whole order fails and the user keeps the original input.
 
 ## Redemption
 
-Auto-redemption is **on by default**: when a market resolves, the winning payout lands in the user's CASH ATA automatically. By default it also **closes the emptied outcome account and returns its rent** to the owner (creating a CASH ATA if the wallet lacks one), so there is no cleanup or rent-reclaim step to build. **Most apps need no redemption code at all** — before building any, load `concepts/auto-redemption` now to confirm it's actually required (it is only for wallets that have turned auto-redemption off).
+**Most apps never build this.** After a market is determined, winning tokens redeem automatically: the payout lands in the holder's CASH account, and the emptied outcome account is closed with its rent returned. Build a manual redeem only for a wallet that has set `auto_redeem_disabled = true` on its `UserSettings` account.
+Redeem with the same `/order` call, outcome mint in and CASH out, once the market is `determined` or `finalized` and `accounts[CASH_MINT].redemptionStatus` is `open`:
 
-When the user asks for a "redeem winning positions" CLI, make that default visible in the code or output. A correct CLI should say or log that auto-redemption is normally automatic, and that the manual `/order` redemption path is only for wallets with `auto_redeem_disabled = true`. Do not silently attempt to redeem every settled position as if manual redemption were the normal path.
+```typescript
+const params = new URLSearchParams({
+  userPublicKey: wallet.address,
+  inputMint: outcomeMint,
+  outputMint: CASH_MINT,
+  amount: balance,
+  dynamicComputeUnitLimit: 'true',
+  transactionVersion: 'v1',
+});
+```
 
-Manual redemption applies only when the wallet has set `auto_redeem_disabled = true` on its `UserSettings` PDA. Gate on both market status and `redemptionStatus`:
+To find a wallet's redeemable positions, read its Token-2022 accounts as raw bytes, then map the held mints to markets with `POST /api/v1/filter_outcome_mints` (body `{ "addresses": [...] }`). Use `encoding: 'base64'` with `getTokenDecoder` from `@solana-program/token-2022`, because the `jsonParsed` encoding returns some outcome token accounts unparsed on certain RPCs:
 
-- Market must be `finalized` (or `determined`)
-- `market.accounts[CASH_MINT].redemptionStatus === "open"`
+```typescript
+import { getTokenDecoder, TOKEN_2022_PROGRAM_ADDRESS } from '@solana-program/token-2022';
 
-Then call `/order` with `inputMint = winningOutcomeMint`, `outputMint = CASH_MINT`, `amount = full held balance`. Sign and send identically to a trade.
+const { value: tokenAccounts } = await rpc
+  .getTokenAccountsByOwner(wallet.address, { programId: TOKEN_2022_PROGRAM_ADDRESS }, { encoding: 'base64' })
+  .send();
+const held = tokenAccounts
+  .map(({ account }) => getTokenDecoder().decode(getBase64Encoder().encode(account.data[0])))
+  .filter((token) => token.amount > 0n);
+```
 
-## Priority Fees
+A binary market redeems only the winning side: `result` is `yes` or `no`. A scalar outcome (`result` is `""` or `"scalar"`, with `scalarOutcomePct` set) redeems both sides. YES pays `scalarOutcomePct / 10_000` per token and NO pays `(10_000 - scalarOutcomePct) / 10_000`. Pass whichever mint the wallet holds to `/order`, and the Order API computes the payout. A manual redeem ignores `payoutReceiver`.
 
-`prioritizationFeeLamports` accepts a lamport integer or the strings `"auto"` (default), `"medium"`, `"high"`, `"veryHigh"`, or `"disabled"`. Use `prioritizationFeeMaxLamports` to cap auto-determined fees. Mutually exclusive with `computeUnitPriceMicroLamports`.
+## Auto-Redemption Settings on a Buy
 
-## Sponsorship (Gasless Flows)
+These `/order` parameters configure auto-redemption when the order buys an outcome mint. The defaults suit almost every case.
 
-Two parameters cover sponsored/gasless trades:
+| Parameter | Effect |
+|---|---|
+| `setOutcomeAccountCloseAuthority` | Default `true`. The protocol closes the outcome account at determination and returns the rent to the owner. Set `false` to keep the account yourself, in which case auto redemption does not create the CASH account and one must already exist. Ignored with `destinationWallet` or `destinationTokenAccount`. |
+| `destinationWallet` | Deliver the outcome tokens to another wallet. No close authority is set, so pair it with `initSettlementAta=true` to create that wallet's CASH account. |
+| `initSettlementAta` | Creates the receiver's CASH account at buy time (`destinationWallet` if set, otherwise the buyer). Cannot be combined with `destinationTokenAccount`. |
+| `payoutReceiver` | Routes auto-redeem payouts to another wallet. It is saved on the wallet's `UserSettings`, so it applies to every later auto redemption until changed, and it enables auto redemption for the target. If the receiver is neither the buyer nor `destinationWallet`, its CASH account must already exist when the market settles. Rent from the closed outcome account still goes to its owner. |
+| `resetUserSettings` | Resets auto-redemption to defaults (enabled, payout to the holder). Cannot be combined with `payoutReceiver`. |
 
-- `sponsor` — base58 address of the wallet paying tx fees and ATA creation costs. Both user and sponsor must sign.
-- `sponsorExec` — if `true` (default), the sponsor is the transaction executor.
-- `predictionMarketInitPayer` — pays for market initialization when the market account is uninitialized at execution time. Mutually exclusive with `sponsor`.
+A standard SPL `CloseAccount` on an outcome account is rejected while the close authority is set. The protocol closes it for the owner at determination.
 
-`sponsor` and `predictionMarketInitPayer` cannot both be set in the same request.
+## Before You Trade
 
-## Clarifying Questions Before Building
-
-Ask the user:
-1. **Signer** — who holds the private key, and is sponsorship needed?
-2. **API key** — `WORLD_API_KEY` is required; if the user doesn't have one, point them to https://docs.world.xyz/api-access/api-keys
-3. **Priority fee** — `"auto"` is fine for most cases; ask only if the user has latency or cost requirements.
-4. **Sponsorship** — does the app pay fees on behalf of users?
+- **Compliance.** Builders must geo-block the United States and the other restricted jurisdictions, or API access can be revoked. See https://docs.world.xyz/countries.
+- **Confirm intent when it is ambiguous**: which market, which side (YES or NO), how much, and whether the amount is in CASH or outcome tokens. When a human is in the loop, quote the order and show `inAmount`, `outAmount`, and `priceImpactPct` before signing.
+- **Real funds.** Signing moves the user's money. Never sign without an explicit instruction to trade.
 
 ## Troubleshooting
 
-Drawn from the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
+| Symptom | Cause and fix |
+|---|---|
+| `route_not_found` (400) on a sell | The market has no bid. A sell needs a bid, which the orderbook shows. |
+| `route_not_found`, `zero_out_amount` (400) | No route for this pair or amount. The market may be inactive (empty orderbook) or the amount too small. |
+| `leg_price_at_limit` (400) | A leg reached the edge of its price range. `limit: 1000000` (`$1`) means the buy side is too expensive to fill; `0` means selling an outcome mint with no quote mint. |
+| `price_impact_too_high` (400) | The order moves the market more than the allowed tolerance. Reduce `amount`, or loosen `priceImpactTolerancePct` or `maxOutcomeAbsolutePriceImpact`. |
+| `same_input_and_output_mint`, `invalid_input_mint`, `invalid_output_mint` (400) | Wrong or identical mints. Re-read them from the market. |
+| `unverified_wallet_not_allowed`, `wallet_restricted` (400) | The wallet is not permitted to trade. |
+| 401 | Missing `x-api-key` header. |
+| 403 | The API key is invalid or revoked. |
+| 429 | Rate limited. Retry with backoff and reduce the request rate. |
+| 503 `amm_map_not_initialized` / `amm_map_lagging` | Order API warming up. Retry with backoff. |
+| `InstructionError` with `Custom: 15001` (`SlippageLimitExceeded`) onchain | The price moved past `minOutAmount` between the quote and the transaction landing. The transaction landed and failed, so no tokens moved and the network fee was spent. Request a new `/order` and sign that one. A quote cannot be reused. |
+| `ProgramFailedToComplete` onchain | `dynamicComputeUnitLimit=true` was missing. The order carried a static compute limit and no server-side simulation. |
+| `signTransaction` throws on a missing signature | Use `partiallySignTransaction`. Lander adds the last signature. |
+| Transaction never lands | It was submitted to a public RPC instead of Lander. |
+| `Serialization of version 1 transaction messages is not supported` | The signer uses web3.js 1.x. Use `@solana/kit`, or request `transactionVersion=v0`. |
 
-- **`route_not_found` on a market near expiry** — liquidity can dry up in the last minute or so before close (especially when one side is heavily favored), leaving no fillable route. Retry, or trade a market with more time left.
-- **Trade slower than expected** — the input mint affects latency. CASH (the settlement mint) is the lowest-latency path; a non-CASH input adds a swap leg (~50ms).
-- **`429` rate limit** — back off and retry, and ensure a valid `WORLD_API_KEY` is set.
+The `/order` spec defines more 400 codes than are listed here (sponsorship, destination, and fee validation). The `code` field names the failure; check it against the API reference.
 
 ## Sibling Skills
 
-| Need | Skill |
-|---|---|
-| Advanced multi-market scanning / filtering | `world-market-scanner` |
-| Live prices, orderbook | `world-market-data` |
-| Wallet holdings, positions | `world-portfolio` |
-| Realized / unrealized P&L | `world-pnl` |
-| Builder platform fees | `world-platform-fees` |
+- **world-market-scanner**: find or choose a market or side first.
+- **world-market-data**: prices, orderbook, history, live price stream.
+- **world-portfolio**: positions, value, and P&L.
+- **world-platform-fees**: add `platformFeeScale` and `feeAccount` to an order to collect a builder fee.
 
 ## References
 
-- Recipes: [Buy Outcome Tokens](https://docs.world.xyz/recipes/buy-outcome-tokens), [Change Position Size](https://docs.world.xyz/recipes/change-position-size), [Redeem Outcome Tokens](https://docs.world.xyz/recipes/redeem-outcome-tokens)
-- API: [GET /order](https://docs.world.xyz/api/order/order)
-- Concepts: [Market Lifecycle](https://docs.world.xyz/concepts/market-lifecycle), [Flow of Funds](https://docs.world.xyz/concepts/flow-of-funds), [Auto Redemption](https://docs.world.xyz/concepts/auto-redemption)
-- Full field-level reference: World docs MCP (`https://docs.world.xyz/mcp`)
+- Buy or sell: https://docs.world.xyz/recipes/buy-outcome-tokens
+- Change position size: https://docs.world.xyz/recipes/change-position-size
+- Redeem: https://docs.world.xyz/recipes/redeem-outcome-tokens
+- Order: https://docs.world.xyz/api/order/order
+- Transaction submission: https://docs.world.xyz/concepts/transaction-submission
+- Auto redemption: https://docs.world.xyz/concepts/auto-redemption
+- Slippage and price impact: https://docs.world.xyz/concepts/slippage
+- Market lifecycle: https://docs.world.xyz/concepts/market-lifecycle
+- Error codes: https://docs.world.xyz/api/troubleshooting/error-codes
