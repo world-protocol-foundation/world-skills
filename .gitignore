@@ -15,6 +15,8 @@ docs/
 # Node / tooling (in case runnable examples gain a package later)
 node_modules/
 dist/
+.next/
+*.tsbuildinfo
 *.log
 
 # OS cruft

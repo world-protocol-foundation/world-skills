@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15-Minute Crypto Up or Down</title>
+<style>
+:root { --bg:#ffffff; --fg:#1a1a1a; --muted:#6b6b6b; --line:#e4e4e4; --accent:#2563eb; --zero:#bdbdbd; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#16181c; --fg:#ececec; --muted:#9a9a9a; --line:#2c2f36; --accent:#6ea8ff; --zero:#555; } }
+:root[data-theme="dark"] { --bg:#16181c; --fg:#ececec; --muted:#9a9a9a; --line:#2c2f36; --accent:#6ea8ff; --zero:#555; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 880px; margin: 0 auto; padding: 24px 16px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.name small { display:block; color: var(--muted); font-size: 12px; }
+.spark { width: 220px; height: 48px; display:block; }
+.empty { color: var(--muted); font-size: 13px; }
+@media (max-width: 600px) { .spark { width: 140px; } th.hide-sm, td.hide-sm { display:none; } }
+</style>
+</head>
+<body>
+<main>
+<h1>15-Minute Up or Down Markets</h1>
+<div class="sub">Snapshot taken <span id="gen"></span>. Probability is the YES mid (best bid and ask average) from the orderbook. The line shows YES probability from market open to the snapshot.</div>
+<table>
+<thead><tr><th>Market</th><th class="num">YES probability</th><th class="hide-sm">Bid / Ask</th><th>Since open</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</main>
+<script>
+const DATA = {"generatedAt":1796657775,"rows":[{"series":"WXBTC15M","ticker":"WXBTC15M-26DEC071530-15","title":"BTC price up in next 15 mins?","openTime":1796657400,"closeTime":1796658300,"yesBid":0.96999997,"yesAsk":0.98000001,"yesMid":0.97499999,"points":[{"t":1796657414,"p":0.50500001},{"t":1796657429,"p":0.5250000050000001},{"t":1796657444,"p":0.5850000049999999},{"t":1796657459,"p":0.5549999999999999},{"t":1796657474,"p":0.62},{"t":1796657489,"p":0.604999995},{"t":1796657504,"p":0.6699999999999999},{"t":1796657519,"p":0.6950000000000001},{"t":1796657534,"p":0.735000005},{"t":1796657549,"p":0.775000005},{"t":1796657564,"p":0.7650000100000001},{"t":1796657579,"p":0.745000005},{"t":1796657594,"p":0.825000005},{"t":1796657609,"p":0.8150000000000001},{"t":1796657624,"p":0.86},{"t":1796657639,"p":0.895000005},{"t":1796657654,"p":0.885000005},{"t":1796657669,"p":0.885},{"t":1796657684,"p":0.895},{"t":1796657699,"p":0.905000005},{"t":1796657700,"p":0.905000005}]},{"series":"WXETH15M","ticker":"WXETH15M-26DEC071530-15","title":"ETH price up in next 15 mins?","openTime":1796657400,"closeTime":1796658300,"yesBid":0.96443946,"yesAsk":0.99945401,"yesMid":0.981946735,"points":[{"t":1796657414,"p":0.53835011},{"t":1796657429,"p":0.5718596300000001},{"t":1796657444,"p":0.62982632},{"t":1796657459,"p":0.580523955},{"t":1796657474,"p":0.650355975},{"t":1796657489,"p":0.62479566},{"t":1796657504,"p":0.6841716},{"t":1796657519,"p":0.7184916299999999},{"t":1796657534,"p":0.7325193400000001},{"t":1796657549,"p":0.811981635},{"t":1796657564,"p":0.8263577200000001},{"t":1796657579,"p":0.8205511},{"t":1796657594,"p":0.882115005},{"t":1796657609,"p":0.87946518},{"t":1796657624,"p":0.934537695},{"t":1796657639,"p":0.92075426},{"t":1796657654,"p":0.9259548950000001},{"t":1796657669,"p":0.9190404050000001},{"t":1796657684,"p":0.931967935},{"t":1796657699,"p":0.9331243250000001},{"t":1796657700,"p":0.9331243250000001}]},{"series":"WXHYPE15M","ticker":"WXHYPE15M-26DEC071530-15","title":"HYPE price up in next 15 mins?","openTime":1796657400,"closeTime":1796658300,"yesBid":0.77674623,"yesAsk":0.95725408,"yesMid":0.8670001549999999,"points":[{"t":1796657414,"p":0.47852167000000007},{"t":1796657429,"p":0.44992680500000004},{"t":1796657444,"p":0.49949590499999996},{"t":1796657459,"p":0.5067183550000001},{"t":1796657474,"p":0.5612008900000001},{"t":1796657489,"p":0.5582464300000001},{"t":1796657504,"p":0.5699862149999999},{"t":1796657519,"p":0.59665082},{"t":1796657534,"p":0.648407445},{"t":1796657549,"p":0.704383415},{"t":1796657564,"p":0.65784084},{"t":1796657579,"p":0.588942085},{"t":1796657594,"p":0.6546101},{"t":1796657609,"p":0.6587448499999999},{"t":1796657624,"p":0.7625670099999999},{"t":1796657639,"p":0.716860575},{"t":1796657654,"p":0.74164447},{"t":1796657669,"p":0.744936415},{"t":1796657684,"p":0.745260425},{"t":1796657699,"p":0.742025505},{"t":1796657700,"p":0.731282725}]},{"series":"WXSOL15M","ticker":"WXSOL15M-26DEC071530-15","title":"SOL price up in next 15 mins?","openTime":1796657400,"closeTime":1796658300,"yesBid":0.95300292,"yesAsk":0.99850106,"yesMid":0.97575199,"points":[{"t":1796657414,"p":0.53859826},{"t":1796657429,"p":0.53901924},{"t":1796657444,"p":0.6060417},{"t":1796657459,"p":0.549428705},{"t":1796657474,"p":0.61738511},{"t":1796657489,"p":0.5991840850000001},{"t":1796657504,"p":0.648422},{"t":1796657519,"p":0.713096005},{"t":1796657534,"p":0.7495040150000001},{"t":1796657549,"p":0.82555701},{"t":1796657564,"p":0.80766001},{"t":1796657579,"p":0.772330985},{"t":1796657594,"p":0.84772501},{"t":1796657609,"p":0.83416601},{"t":1796657624,"p":0.879835005},{"t":1796657639,"p":0.89126598},{"t":1796657654,"p":0.902972015},{"t":1796657669,"p":0.8958629650000001},{"t":1796657684,"p":0.920798015},{"t":1796657699,"p":0.923390005},{"t":1796657700,"p":0.923994}]},{"series":"WXXRP15M","ticker":"WXXRP15M-26DEC071530-15","title":"XRP price up in next 15 mins?","openTime":1796657400,"closeTime":1796658300,"yesBid":0.96819507,"yesAsk":0.99983006,"yesMid":0.984012565,"points":[{"t":1796657414,"p":0.59926917},{"t":1796657429,"p":0.62076585},{"t":1796657444,"p":0.707991725},{"t":1796657459,"p":0.629409315},{"t":1796657474,"p":0.7110105250000001},{"t":1796657489,"p":0.659633285},{"t":1796657504,"p":0.702073245},{"t":1796657519,"p":0.73550028},{"t":1796657534,"p":0.7908770199999999},{"t":1796657549,"p":0.843593555},{"t":1796657564,"p":0.8463463899999999},{"t":1796657579,"p":0.839940755},{"t":1796657594,"p":0.89429015},{"t":1796657609,"p":0.9028565500000001},{"t":1796657624,"p":0.9468135200000001},{"t":1796657639,"p":0.95382939},{"t":1796657654,"p":0.95201606},{"t":1796657669,"p":0.9569295600000001},{"t":1796657684,"p":0.9575660100000001},{"t":1796657699,"p":0.96591671},{"t":1796657700,"p":0.96499133}]}]};
+const pct = (v) => v == null ? "n/a" : (v * 100).toFixed(1) + "%";
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+function spark(points, openTime, closeTime) {
+  const W = 220, H = 48, pad = 3;
+  if (!points.length) return '<span class="empty">No quotes yet</span>';
+  const x = (t) => pad + ((t - openTime) / Math.max(1, closeTime - openTime)) * (W - 2 * pad);
+  const y = (v) => pad + (1 - Math.min(1, Math.max(0, v))) * (H - 2 * pad);
+  const d = points.map((p, i) => (i ? "L" : "M") + x(p.t).toFixed(1) + "," + y(p.p).toFixed(1)).join(" ");
+  const last = points[points.length - 1];
+  return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="YES probability since open">'
+    + '<line x1="0" x2="' + W + '" y1="' + y(0.5) + '" y2="' + y(0.5) + '" stroke="var(--zero)" stroke-dasharray="2 3"/>'
+    + '<path d="' + d + '" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round"/>'
+    + '<circle cx="' + x(last.t).toFixed(1) + '" cy="' + y(last.p).toFixed(1) + '" r="2.5" fill="var(--accent)"/>'
+    + '</svg>';
+}
+document.getElementById("gen").textContent = new Date(DATA.generatedAt * 1000).toLocaleString();
+document.getElementById("rows").innerHTML = DATA.rows.map((r) =>
+  '<tr>'
+  + '<td class="name">' + esc(r.title) + '<small>' + esc(r.ticker) + '</small></td>'
+  + '<td class="num">' + pct(r.yesMid) + '</td>'
+  + '<td class="hide-sm num">' + (r.yesBid == null ? "n/a" : pct(r.yesBid)) + ' / ' + (r.yesAsk == null ? "n/a" : pct(r.yesAsk)) + '</td>'
+  + '<td>' + spark(r.points, r.openTime, Math.min(r.closeTime, DATA.generatedAt)) + '</td>'
+  + '</tr>').join("");
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 ---
 name: world-trading
-description: Execute a trade on a World prediction market — buy, sell, exit, or redeem — once the market and side are known. Use for "buy YES on <market>", "put 5 CASH on NO", "sell my position", "exit this trade". Takes an outcome mint (or a market ticker to resolve) and runs /order → sign → submit to Lander → confirm. If the market or side still has to be *chosen* — "buy the favorite", "find a market about X and buy into it" — select it with world-market-scanner first, then come here to execute. (Prices and orderbook: world-market-data; holdings and P&L: world-portfolio; builder fees: world-platform-fees.)
+description: Execute a trade on a World prediction market — buy, sell, exit, or redeem — once the market and side are known. Use for "buy YES on <market>", "put 5 CASH on NO", "sell my position", "exit this trade". Takes an outcome mint (or a market ticker to resolve) and runs /order → sign → submit to Lander → confirm. If the market or side still has to be *chosen* — "buy the favorite", "find a market about X and buy into it" — select it with world-market-scanner first, then come here to execute. Also covers charging a platform fee on trades, for builders who want to monetize. (Prices, orderbook, and history: world-charts; holdings and P&L: world-portfolio.)
 compatibility: Requires network access, a World API key (x-api-key header), a Solana RPC endpoint, and a signer that can decode and sign a Solana v1 transaction, in any language. The TypeScript reference snippets use @solana/kit (and @solana-program/token-2022 for manual redemption).
 metadata:
   version: 0.1.0
@@ -23,14 +23,15 @@ Most users buy outcome tokens and hold them until the market resolves. Winning t
 
 ## Build Checklist
 
-1. **Check the market is `active`.** Only `status: "active"` accepts trades. A market with no live quotes returns `status: "inactive"` and has no routes until liquidity returns.
-2. **Buy with CASH.** Set `inputMint` to CASH (`CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH`), the settlement mint, and `outputMint` to the market's YES or NO mint. CASH is the lowest-latency path. Any other SPL token works as input, routed through CASH, at about 50ms extra.
-3. **Read the mints from the market**, at `market.accounts[CASH_MINT].yesMint` or `.noMint`. Never guess a mint.
-4. **Pass amounts as scaled integer strings.** CASH and outcome tokens have 6 decimals (`0.1 CASH` is `"100000"`). SOL has 9.
-5. **Send `x-api-key` on every request**, including to Lander.
-6. **Set `dynamicComputeUnitLimit=true` on every `/order` call.**
-7. **Set `transactionVersion=v1` on every `/order` call.** The default is `v0`. Sign it without filling the empty signature slot that Lander adds (kit: `partiallySignTransaction`). Lander accepts either version.
-8. **Submit to Lander with `skipPreflight: true`**, then **confirm on your own RPC**. Lander implements `sendTransaction` only.
+1. **Ask the user: "Do you want to monetize these trades with a platform fee?"** If yes, follow [Platform Fees](#platform-fees) and pass `platformFeeScale` and `feeAccount` on every `/order` call. If no, pass neither.
+2. **Check the market is `active`.** Only `status: "active"` accepts trades. A market with no live quotes returns `status: "inactive"` and has no routes until liquidity returns.
+3. **Buy with CASH.** Set `inputMint` to CASH (`CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH`), the settlement mint, and `outputMint` to the market's YES or NO mint. CASH is the lowest-latency path. Any other SPL token works as input, routed through CASH, at about 50ms extra.
+4. **Read the mints from the market**, at `market.accounts[CASH_MINT].yesMint` or `.noMint`. Never guess a mint.
+5. **Pass amounts as scaled integer strings.** CASH and outcome tokens have 6 decimals (`0.1 CASH` is `"100000"`). SOL has 9.
+6. **Send `x-api-key` on every request**, including to Lander.
+7. **Set `dynamicComputeUnitLimit=true` on every `/order` call.**
+8. **Set `transactionVersion=v1` on every `/order` call**, unless the signer cannot produce a v1 signature (a browser wallet may support only `v0`, which is the default). Sign it without filling the empty signature slot that Lander adds (kit: `partiallySignTransaction`). Lander accepts either version. For a browser app with a connected wallet, use world-browser-trading.
+9. **Submit to Lander with `skipPreflight: true`**, then **confirm on your own RPC**. Lander implements `sendTransaction` only.
 
 ## Services and Credentials
 
@@ -144,6 +145,10 @@ if (!res.ok) throw new Error(`Order failed (${res.status}): ${JSON.stringify(ord
 // order.inAmount, order.outAmount, order.minOutAmount, order.slippageBps, order.priceImpactPct
 ```
 
+`priceImpactPct` is a fraction in a string: `"0.01"` means 1%. Multiply by 100 to show a percent.
+
+Leave out `userPublicKey` to get a quote with no transaction. The response has the amounts and price impact but no `transaction`, so it can be shown before a wallet is connected. Request the order again with `userPublicKey` when it is time to sign.
+
 `outAmount` is the quoted output and `minOutAmount` is the floor. The fill can land below the quote, anywhere down to `minOutAmount`. To learn how many outcome tokens the wallet received, read the `size` from `GET /api/v1/positions` or the wallet's token account after the transaction confirms, and do not use `outAmount`.
 
 To pay with another token, change only `inputMint` and `amount`, scaled to that token's decimals (native SOL is `So11111111111111111111111111111111111111112`, with 9). `/order` routes input → CASH → outcome token in a single transaction.
@@ -213,7 +218,7 @@ while (!confirmed) {
 }
 ```
 
-- **Sign with `partiallySignTransaction`.** The order's transaction names a signer you do not hold, and Lander adds that signature. `signTransaction` throws because that slot is empty.
+- **Sign with `partiallySignTransaction`** when you hold a kit keypair. The order's transaction names a signer you do not hold, and Lander adds that signature, so kit's `signTransaction` throws because that slot is empty. A browser wallet signs through its own Wallet Standard `solana:signTransaction` feature instead (see world-browser-trading).
 - **Submit to Lander, not a public RPC.** Without Lander's signature the transaction never lands.
 - **Set `skipPreflight: true`.** Preflight simulation runs against state that can change before the transaction lands.
 - **Send Jito bundles to `https://lander.world.xyz/jito`** (`sendBundle`, up to five transactions per bundle, same API key). Set `forJitoBundle=true` on `/order` only when the order will go out in a bundle.
@@ -235,6 +240,33 @@ An order has a slippage cap and two price-impact limits. Pass these on `/order`:
 | `maxOutcomeAbsolutePriceImpact` | Max absolute move in the outcome price (a probability in `[0, 1]`) away from top of book, as a decimal string (`"0.01"` is one cent). Prediction-market leg only. A default applies if omitted. |
 
 Both legs of a non-CASH-input trade settle in a single atomic transaction. If either leg fails, the whole order fails and the user keeps the original input.
+
+## Platform Fees
+
+A builder can take a fee on every trade its app routes. The Build Checklist asks the user up front whether they want one. If they do, add two parameters to the same `/order` request used in [Buy](#buy) and [Sell](#sell):
+
+| Parameter | What to pass |
+|---|---|
+| `platformFeeScale` | An integer from `0` to `999` with three implied decimals: `50` means `k = 0.050`. `0` or omitted means no fee. |
+| `feeAccount` | The CASH token account that receives the fee, usually the builder wallet's CASH associated token account. Required whenever the scale is nonzero. |
+
+The fee is `k * p * (1 - p) * c`, where `p` is the outcome token's price in `[0, 1]` and `c` is the number of contracts. It is paid in CASH, in the same transaction as the trade, so there is no separate collection step. Treat the formula as an estimate: read the fee from the quote's `platformFee.amount`, and do not compute it yourself.
+
+```typescript
+const params = new URLSearchParams({
+  // ...the same parameters as in Buy or Sell...
+  platformFeeScale: '50',
+  feeAccount: FEE_ACCOUNT,        // the builder's CASH token account, which must already exist
+});
+// order.platformFee is { amount, feeBps, mode } with amount in CASH base units, or null when no fee applies
+```
+
+What to know:
+
+- **Buys and sells both carry the fee.** On a buy it comes out of the CASH the user spends (`mode: "inputMint"`): `inAmount` is the total spent, fee included, and the user receives fewer tokens. On a sell it comes out of the CASH the user receives (`mode: "outputMint"`): `outAmount` is already net of the fee. `feeBps` is the fee as a share of the amount before the fee: the `inAmount` on a buy, and `outAmount` plus the fee on a sell.
+- **As a share of spend, the fee is not highest at 50 cents.** Per contract it is, but the share of what the user spends works out to `k * (1 - p)`. At `platformFeeScale` `50` (`k = 0.050`), buying near 0.70 costs about 1.5% of the spend and buying near 0.02 about 5%. Choose the scale by reading `feeBps` on quotes at the prices your users will trade.
+- **Redeeming a winning token has no fee.** The curve is zero at `p = 1`.
+- **Create the fee account first.** `/order` does not create it. Validate it yourself before you route trades: check that the account exists and that its mint is CASH.
 
 ## Redemption
 
@@ -303,18 +335,22 @@ A standard SPL `CloseAccount` on an outcome account is rejected while the close 
 | 503 `amm_map_not_initialized` / `amm_map_lagging` | Order API warming up. Retry with backoff. |
 | `InstructionError` with `Custom: 15001` (`SlippageLimitExceeded`) onchain | The price moved past `minOutAmount` between the quote and the transaction landing. The transaction landed and failed, so no tokens moved and the network fee was spent. Request a new `/order` and sign that one. A quote cannot be reused. |
 | `ProgramFailedToComplete` onchain | `dynamicComputeUnitLimit=true` was missing. The order carried a static compute limit and no server-side simulation. |
-| `signTransaction` throws on a missing signature | Use `partiallySignTransaction`. Lander adds the last signature. |
+| Kit's `signTransaction` throws on a missing signature | Use `partiallySignTransaction`. Lander adds the last signature. |
 | Transaction never lands | It was submitted to a public RPC instead of Lander. |
 | `Serialization of version 1 transaction messages is not supported` | The signer uses web3.js 1.x. Use `@solana/kit`, or request `transactionVersion=v0`. |
+| `invalid_platform_fee_scale` | `platformFeeScale` is 1000 or more. Use 0 to 999. |
+| `platform_fee_account_not_specified_for_platform_fee_scale` | A nonzero `platformFeeScale` needs a `feeAccount`. |
+| `route_not_found` with a very high `platformFeeScale` | A very high scale can leave no viable route, even on a liquid market. Try a lower scale. |
 
 The `/order` spec defines more 400 codes than are listed here (sponsorship, destination, and fee validation). The `code` field names the failure; check it against the API reference.
 
 ## Sibling Skills
 
 - **world-market-scanner**: find or choose a market or side first.
-- **world-market-data**: prices, orderbook, history, live price stream.
+- **world-charts**: prices, orderbook, and price history for a market.
+- **world-live-data**: live price streams and scores.
 - **world-portfolio**: positions, value, and P&L.
-- **world-platform-fees**: add `platformFeeScale` and `feeAccount` to an order to collect a builder fee.
+- **world-browser-trading**: the same trade from a web app, signed by the user's connected wallet.
 
 ## References
 
@@ -325,5 +361,6 @@ The `/order` spec defines more 400 codes than are listed here (sponsorship, dest
 - Transaction submission: https://docs.world.xyz/concepts/transaction-submission
 - Auto redemption: https://docs.world.xyz/concepts/auto-redemption
 - Slippage and price impact: https://docs.world.xyz/concepts/slippage
+- Platform fees: https://docs.world.xyz/recipes/add-platform-fees and https://docs.world.xyz/concepts/fees
 - Market lifecycle: https://docs.world.xyz/concepts/market-lifecycle
 - Error codes: https://docs.world.xyz/api/troubleshooting/error-codes
