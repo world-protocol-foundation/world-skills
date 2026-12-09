@@ -1,7 +1,7 @@
 ---
 name: world-market-scanner
-description: Screen or rank MANY World prediction markets by a criterion to surface candidates — arbitrage (yes.ask plus no.ask under 1.00), cheap long-shots, biggest movers, closing soon, strong favorites about to close, or highest volume. Read-only screening only. It does NOT place trades and is NOT how you find a market to act on. For any buy/sell or position-changing request — including "find the current market and buy …" — use world-trading, which locates the market AND trades it. Routes to world-market-data for live data on a single known market.
-compatibility: Requires network access and a World API key (x-api-key header).
+description: Find World prediction markets that match a criterion, read-only. Use for "find a market about X", "what's the most active market", "what closes soon", "what's on today", "markets in a category or series", "cheap long shots", "strong favorites", "tight spreads", "anything mispriced". Searches by topic, browses by category, tag, or series, ranks by volume, and screens by price, spread, or close time. It never trades. Once a market and side are chosen, hand off to world-trading with the outcome mint. (Prices, orderbook, and history for a known market, and charts: world-charts; live streams and scores: world-live-data; holdings: world-portfolio.)
+compatibility: Requires network access and a World API key (x-api-key header). Works in any language that can make HTTPS requests. The TypeScript reference snippets use fetch.
 metadata:
   version: 0.1.0
   author: World
@@ -11,230 +11,302 @@ metadata:
 
 ## Overview
 
-World is a Solana-native prediction-market protocol. Use the World Metadata API to discover Series, Events, and Markets before reading prices or placing trades. This skill covers read-only discovery via the Metadata API only.
+World organizes markets as series, events, and markets. A **series** groups related events, an **event** is one real-world occurrence, and a **market** is one YES/NO question inside an event, with a YES and a NO outcome token. Scanning means walking that tree through the Metadata API to find the markets that fit a criterion, then reading each market's outcome mints so the next step can trade it.
 
-> **Scanning finds markets; it does NOT place trades.** If the goal is to buy, sell, or change a position, you are **not finished** — load and follow **`world-trading`** to execute (it discovers the market and places the order end to end). A scan alone does not fulfill a trade request.
+```
+series → event → market → outcome mints (yesMint / noMint)
+```
 
-## Environment
+This skill is read-only. It finds markets and ranks them. It does not place orders, and a scan alone does not fulfill a request to buy or sell. Once the user has picked a market and side, go to **world-trading** with the mint.
 
-| Variable | Value |
+## Build Checklist
+
+1. **Send `x-api-key` on every request.**
+2. **Filter nested markets by their own `status`.** `status=active` on `/events` returns events that have an active market, and the nested markets can still be `inactive` (an active market with no live quotes) or `finalized`. Keep only `market.status === "active"` when the user wants something tradable.
+3. **Treat every price as nullable.** `yesBid`, `yesAsk`, `noBid`, and `noAsk` are strings in `[0, 1]`, or `null` when that side has no quote. Check for `null` before parsing. A spread needs both a bid and an ask.
+4. **Use `volume24hFp` for a market's 24-hour volume, and treat a missing field as zero.** The integer `volume24h` is on events. A market carries `volume24hFp` as a string, and it is omitted when the market has had no volume, which is most markets. `trades24h` is an integer on both events and markets.
+5. **Page with `cursor` until it comes back `null`.** The default page is 100 items. `limit=200` works. `/search` caps `limit` at 100 and returns 400 above that.
+6. **Pull the whole active set once when you rank or screen in memory.** It is a few hundred events, so a few calls, and it beats many narrow queries.
+7. **Pick the market that matches the outcome the user wants.** An event can hold one market, one per competitor, a draw, or something else. Never assume `markets[0]`.
+8. **Line events are hidden by default.** Spread and total ladders are separate events, left out unless you pass `kind` (see [Game Lines](#game-lines)).
+9. **Hand off the mint, not the title.** Read `market.accounts[CASH_MINT].yesMint` or `.noMint` (CASH is `CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH`). Never guess a mint.
+10. **List prices are snapshots, and they lag.** On fast markets the `yesBid` and `yesAsk` in a listing can trail the orderbook by seconds to minutes. For a current number, read `/market/{ticker}/orderbook`. Before anyone acts on a scan result, get a fresh quote from `/order` (see world-trading).
+
+## Services and Credentials
+
+| Service | URL |
 |---|---|
-| `WORLD_PREDICTION_MARKETS_API_URL` | `https://api.world.xyz` |
-| `WORLD_API_KEY` | **Required.** Sent as the `x-api-key` header on every request. Request one at https://docs.world.xyz/api-access/api-keys |
+| Metadata API | `https://api.world.xyz` |
 
-## Data Model: Series → Event → Market
+Every request carries the API key in the `x-api-key` header. Request a key at https://docs.world.xyz/api-access/api-keys. The TypeScript reference reads it from the `WORLD_API_KEY` environment variable as one example; supply it however your environment keeps secrets.
 
-```
-Series
-  └─ Event
-      └─ Market
-          ├─ YES outcome token (SPL mint)
-          └─ NO outcome token (SPL mint)
-```
+## Pick the Right Query
 
-| Entity | What it represents | Example |
-|---|---|---|
-| **Series** | A category of related events | BTC 15-minute crypto markets |
-| **Event** | A real-world occurrence | BTC window opening at 00:15 UTC Jun 7 2026 |
-| **Market** | A single YES/NO question within that event | "Will BTC close ≥ open?" |
+| The user asks for | Use |
+|---|---|
+| A market about a topic or name ("bitcoin", "arsenal") | [`/search`](#search) |
+| Everything in a category (`sports`) or a tag (`nba`) | [`/events`](#list-events) with `category` or `tags`. `nba` is a tag under the `sports` category, and `category=nba` returns nothing. |
+| One series | [`/events`](#list-events) with `seriesTicker` |
+| What series exist | [`/series`](#whats-available) |
+| What categories and tags exist | [`/categories`](#whats-available) and `/tags` |
+| Most active, by volume or open interest | [`/events`](#list-events) with `sortBy` |
+| What is happening today or this week | [`/calendar`](#calendar) |
+| What closes soonest | [Closing soon](#screens): pull active events, sort in memory |
+| Markets matching a price, spread, or favorite criterion | [Screens](#screens): pull active events, filter in memory |
+| A game's spreads and totals | [`/event/{ticker}/lines`](#game-lines) |
+| What just settled | [Recently settled](#recently-settled) |
+| One market, when you have its ticker or mint | `/market/{ticker}` or `/market/by-mint/{mint}` |
 
-Use `seriesTicker` as the type discriminator everywhere: it identifies which metadata shape and cardinality to expect.
+## What Any Implementation Must Do
 
-## Live Series
+1. Call the Metadata API with `x-api-key`. Narrow on the server when a filter exists (search text, category, tags, series, status).
+2. Request `withNestedMarkets=true` whenever you need prices, close times, or mints, so each event comes back with its markets.
+3. Page until `cursor` is `null`.
+4. Flatten events into markets and apply the screen yourself: check `market.status`, check prices for `null`, parse the strings, compare.
+5. Report the market ticker, title, the price you screened on, and the close time. Include the mint only when the user is about to trade.
 
-| Series ticker | What it covers | Markets per event |
-|---|---|---|
-| `WXBTC15M` | BTC price up/down in each 15-minute window | 1 |
-| `WXFIFAWCM26` | FIFA World Cup 2026 match results (Team A / Team B / Draw) | 3 |
-| `WXFIFAWCW26` | FIFA World Cup 2026 tournament winner (one market per qualified team) | N (one per team) |
+## TypeScript Reference
 
-The exact market set per series — outcomes, whether a draw exists, the metadata fields — varies by sport and changes as new series launch. **Load `concepts/market-types` now for the series you're handling** rather than assuming a count or a draw.
-
-## Metadata API Endpoints
-
-All requests require the `x-api-key: <WORLD_API_KEY>` header. Request a key at https://docs.world.xyz/api-access/api-keys.
-
-### List all series
-```
-GET /api/v1/series
-```
-Returns an array of Series objects, each with `ticker`, `title`, `activeMarketCount`, `metadata`, and `settlementSources`.
-
-### Get a single series
-```
-GET /api/v1/series/{series_ticker}
-```
-Example: `/api/v1/series/WXBTC15M`
-
-### List events
-```
-GET /api/v1/events
-  ?withNestedMarkets=true   # inline each event's markets in the response
-  &status=active            # active | initialized | determined | finalized
-  &seriesTicker=WXBTC15M   # scope to one series
-  &limit=50                 # max results (default varies)
-  &cursor=100               # integer offset from previous response's cursor field (null = no more pages)
-```
-Pass `withNestedMarkets=true` to get outcome mints inline — required for any scan that reads `yesBid`, `yesAsk`, `noBid`, `noAsk`, `closeTime`, or `expirationTime` per market without a second request.
-
-### Get a single event (with its markets)
-```
-GET /api/v1/event/{event_ticker}
-```
-Example: `/api/v1/event/WXBTC15M-26JUN070015`
-
-### List markets
-```
-GET /api/v1/markets
-  ?status=active            # active | initialized | determined | finalized
-  &limit=50
-  &cursor=100               # integer offset from previous response's cursor field (null = no more pages)
-```
-
-### Get a single market (by ticker or mint)
-```
-GET /api/v1/market/{ticker}
-GET /api/v1/market/by-mint/{mint_address}   # mint = YES or NO outcome-token mint (base58)
-```
-Returns one market object. Use `by-mint` to resolve an outcome token you already hold or were handed (from a wallet, a link, or a scan result) back to its market; use the ticker form when you already have the ticker. To classify **many** mints at once, use `POST /api/v1/filter_outcome_mints` instead.
-
-### List categories and their tags
-```
-GET /api/v1/categories
-```
-Returns a category-to-tag-slugs map, e.g. `{ "categories": { "crypto": [...], "sports": [...] } }`. Use it to enumerate what's available before bucketing a scan.
-
-### List all tags
-```
-GET /api/v1/tags
-```
-Returns `{ "tags": [{ slug, label, category }] }` — the full tag vocabulary. Series and events each carry a `category` string and a `tags` array (a frequency like `5m` / `15m` / `1h` is a tag value, not a separate field), so bucket or filter scans on those fields in memory.
-
-## Key Market Fields for Scanning
-
-| Field | Type | Use |
-|---|---|---|
-| `yesBid`, `yesAsk`, `noBid`, `noAsk` | string, price in `[0, 1]` | Best prices per side — snapshot |
-| `volume`, `volume24h` | integer | Trade volume totals |
-| `openInterest` | integer | Open positions |
-| `closeTime` | integer | Unix seconds — market closes for trading |
-| `expirationTime` | integer | Unix seconds — settlement deadline |
-| `status` | string | `active`, `initialized`, `determined`, `finalized` |
-| `result` | string | `yes`, `no`, or `""` while undetermined |
-| `canCloseEarly` | boolean | Market may finalize before scheduled close (available on single-market responses; may be absent on `withNestedMarkets` results) |
-
-## Named Scans
-
-### Arbitrage: mispriced books
-A market is arb-able when the two sides' asks sum to under 1.0 — each price is in `[0, 1]` CASH, i.e. that side's implied probability:
+Everything below is a reference implementation, not the only way. Setup, a pager, and a loader that flattens the active set into one list of markets:
 
 ```typescript
-const isArb = (m: Market) => {
-  const ya = parseFloat(m.yesAsk ?? "1");
-  const na = parseFloat(m.noAsk ?? "1");
-  return ya + na < 1.0;
-};
+const API = 'https://api.world.xyz/api/v1';
+const CASH_MINT = 'CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH';
+const headers = { 'x-api-key': process.env.WORLD_API_KEY! };
+
+async function get(path: string, params: Record<string, string> = {}) {
+  const res = await fetch(`${API}${path}?${new URLSearchParams(params)}`, { headers });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+// Page a list endpoint until the cursor is null. `key` is the array field: 'events' or 'markets'.
+async function getAll(path: string, key: string, params: Record<string, string> = {}) {
+  const items: any[] = [];
+  let cursor: number | null = 0;
+  while (cursor !== null) {
+    const page = await get(path, { limit: '200', ...params, cursor: String(cursor) });
+    items.push(...page[key]);
+    cursor = page.cursor ?? null;
+  }
+  return items;
+}
+
+const price = (s: string | null) => (s == null ? null : Number(s));
+
+// Every active event with its markets, flattened to one row per market.
+async function loadActiveMarkets() {
+  const events = await getAll('/events', 'events', { withNestedMarkets: 'true', status: 'active' });
+  return events.flatMap((event) =>
+    (event.markets ?? []).map((m: any) => ({
+      event,
+      market: m,
+      yesBid: price(m.yesBid), yesAsk: price(m.yesAsk),
+      noBid: price(m.noBid), noAsk: price(m.noAsk),
+    })),
+  );
+}
 ```
 
-Fetch with `withNestedMarkets=true&status=active`, filter in memory.
+## Search
 
-### Cheap long-shots
-Markets where the lower-priced side is trading below a threshold (e.g. 0.10):
+`GET /api/v1/search?q=<text>` runs full-text search over events. It matches titles, subtitles, tickers, series title, category, and tags, case-insensitively, as a substring (`bit` matches Bitcoin). Several words are AND-ed, so every term must be present. Boolean operators are not supported.
+
+| Param | Meaning |
+|---|---|
+| `q` | Required. The search text. |
+| `status` | `active`, `initialized`, `determined`, or `finalized`. |
+| `seriesTicker` | Restrict to one series. |
+| `withNestedMarkets` | `true` to inline each event's markets. |
+| `limit`, `cursor` | Page size (at most 100) and offset. |
 
 ```typescript
-const isCheapLongshot = (m: Market, maxPrice = 0.10) => {
-  const ya = parseFloat(m.yesAsk ?? "1");
-  const na = parseFloat(m.noAsk ?? "1");
-  return Math.min(ya, na) <= maxPrice;
-};
+const { events } = await get('/search', { q: 'arsenal', status: 'active', withNestedMarkets: 'true', limit: '10' });
+for (const e of events) console.log(e.ticker, e.title);
 ```
 
-### Biggest movers (via candlesticks or price history)
-Fetch candlestick or price-history data per market or event, then rank by `|price_now − price_then|`:
+## List Events
 
-```
-GET /api/v1/event/{event_ticker}/candlesticks
-GET /api/v1/event/{event_ticker}/price-history
-GET /api/v1/market/{ticker}/candlesticks
-GET /api/v1/market/{ticker}/price-history
-```
+`GET /api/v1/events` is the main listing. Filter and sort on the server before you pull anything into memory.
 
-See `world-market-data` for deeper per-market data patterns.
+| Param | Meaning |
+|---|---|
+| `status` | `initialized`, `active`, `determined`, `finalized`. Matches events by the status of their markets. `inactive` is not accepted and returns 400. |
+| `category` | One category slug, such as `sports` or `crypto`. |
+| `tags` | One or more tag slugs, comma-separated. Matches events whose series or event tags include any of them. |
+| `seriesTicker` | One series. |
+| `withNestedMarkets` | `true` to inline markets. |
+| `sortBy`, `sortOrder` | `sortBy` is `strikeDate` (default), `volume`, `volume24h`, `openInterest`, or `updatedAt`. `sortOrder` is `desc` (default) or `asc`. |
+| `kind` | `primary` (default), `lines`, `all`, or one line kind such as `spread`. |
+| `updatedSince` | Unix seconds, inclusive. See [Recently settled](#recently-settled). |
+| `limit`, `cursor` | Page size and offset. |
 
-### Closing soon
-Sort active markets ascending by `closeTime`. Markets with `closeTime` in the next N minutes are closing soon. Note: `closeTime` may be null on active markets, so guard for it before comparing:
+Notes on sorting:
+
+- Sorting by `volume`, `volume24h`, or `openInterest` covers only the top 500 events by strike date.
+- Some events, such as season-long futures, have a null `strikeDate`. A `strikeDate` sort does not order them by time, so use [`/calendar`](#calendar) for "what is coming up".
+- Event volume is aggregated across the event's markets. Sort markets within an event yourself.
 
 ```typescript
-const closingSoon = (m: Market, windowSecs = 1800) => {
-  const now = Math.floor(Date.now() / 1000);
-  return m.closeTime !== null && m.closeTime - now <= windowSecs;
-};
+// The ten most active active events right now, with their markets.
+const { events } = await get('/events', {
+  status: 'active', sortBy: 'volume24h', sortOrder: 'desc', withNestedMarkets: 'true', limit: '10',
+});
 ```
 
-### Last-Mile Favorites
-Active markets whose **favored side** (the higher of `yesAsk` / `noAsk`) is trading at or above a high threshold and that close within a short window — a strong favorite about to resolve. Prices are in `[0, 1]` CASH (`yesAsk`/`noAsk` are strings), so a `0.95` floor means the favored side is priced at 95% implied probability.
+Category and tag names come from the API, so look them up instead of guessing (see [What's Available](#whats-available)).
+
+## Calendar
+
+`GET /api/v1/calendar` returns events grouped by the UTC day of their strike date, days in ascending order, days with no events omitted. It takes `status`, `category`, `tags`, `kind`, `withNestedMarkets`, `limit`, and `cursor` like `/events`, plus `startDate` and `endDate` (`YYYY-MM-DD`, inclusive). The default range starts today and runs 30 days, and a range can span at most 92 days. A day's events can split across pages, so merge consecutive pages by `date`.
 
 ```typescript
-const lastMileFavorite = (m: Market, minPrice = 0.95, windowSecs = 300) => {
-  const now = Math.floor(Date.now() / 1000);
-  if (m.status !== "active" || m.closeTime == null) return false;
-  const favored = Math.max(parseFloat(m.yesAsk ?? "0"), parseFloat(m.noAsk ?? "0"));
-  return favored >= minPrice && favored < 1
-      && m.closeTime - now <= windowSecs && m.closeTime > now;
-};
+const { days } = await get('/calendar', { status: 'active', category: 'sports', startDate: '2026-11-25', endDate: '2026-11-27' });
+for (const d of days) console.log(d.date, d.events.map((e: any) => e.ticker));
 ```
 
-Both thresholds are tunable: the price floor (`minPrice`) and the close window (`windowSecs`). The gap to `1.0` is the return if it resolves as priced (≈ `(1 - favored) / favored`).
+## What's Available
 
-A favored price still implies a real chance the other side wins, so this is not risk-free. These are also exactly the lopsided, about-to-close markets where fillable liquidity can thin out, so a buy may return `route_not_found` (see `world-trading`). Surface them; don't present them as guaranteed.
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/series` | Every series with `ticker`, `title`, `category`, `tags`, and `activeMarketCount`. Takes `category`, `tags`, and `kind`. |
+| `GET /api/v1/categories` | A map of category to its tag slugs. |
+| `GET /api/v1/tags` | Every tag as `{ slug, label, category }`. |
 
-### Highest volume
-Sort by `volume24h` descending. Fetch `/api/v1/events?withNestedMarkets=true&status=active`, flatten markets, sort.
+Pass `status=active` to `/categories` and `/tags` to list only what has an active market. Series and events carry one `category` and a flat `tags` array, and a frequency such as `5m` or `15m` is a tag, not a separate field.
 
-### Series scan
-Scope any scan to a single series with `seriesTicker=WXBTC15M` (or `WXFIFAWCM26` / `WXFIFAWCW26`).
+## Screens
 
-### Event scan
-Fetch a single event with all its markets: `GET /api/v1/event/{event_ticker}`. Useful for FIFA match events where you want all three outcome markets together.
+Pull the active set once with `loadActiveMarkets()`, then apply a screen. Each screen starts from the same base: `market.status === "active"`, `closeTime` still in the future, and the prices it uses are not `null`.
 
-### By category or tag
-Discover the vocabulary with `GET /api/v1/categories` (or `GET /api/v1/tags`), then fetch events/markets and bucket by each object's `category` string and `tags` array in memory:
+| Screen | Definition |
+|---|---|
+| Tight and liquid | `yesAsk - yesBid` at or under a threshold (say `0.03`) with `yesAsk` in a mid band (say `0.10` to `0.90`), sorted by 24-hour volume descending. Without the band, a 2-cent market passes on spread alone. |
+| Closing soon | `closeTime - now` at or under a window, sorted by `closeTime` ascending. |
+| Cheap long shots | The cheaper side's ask at or under a threshold (say `0.10`). |
+| Strong favorites | The pricier side's ask at or above a threshold (say `0.90`) and below `1`. |
+| Price range | `yesAsk` between two bounds. |
+| Arbitrage | `yesAsk + noAsk < 1`. See below. |
+| Biggest movers | The list endpoints carry no price change. Shortlist by volume, then read each market's history with world-charts and compare. |
 
 ```typescript
-const inTag = (e, tag) => (e.tags ?? []).includes(tag);
-const byCategory = (e, category) => e.category === category;
+const now = Math.floor(Date.now() / 1000);
+const rows = (await loadActiveMarkets()).filter(
+  ({ market }) => market.status === 'active' && market.closeTime != null && market.closeTime > now,
+);
+
+// 24-hour volume; the field is omitted when there is none.
+const volume24h = (m: any) => Number(m.volume24hFp ?? 0);
+
+// Tight and liquid: both sides quoted, spread at or under 3 cents, priced 10 to 90 cents, most active first.
+const liquid = rows
+  .filter((r) => r.yesBid != null && r.yesAsk != null
+    && r.yesAsk - r.yesBid <= 0.03 && r.yesAsk >= 0.10 && r.yesAsk <= 0.90)
+  .sort((a, b) => volume24h(b.market) - volume24h(a.market));
+
+// Closing soon: the next hour.
+const closingSoon = rows
+  .filter((r) => r.market.closeTime - now <= 3600)
+  .sort((a, b) => a.market.closeTime - b.market.closeTime);
+
+// Cheap long shots: the cheaper side costs 10 cents or less.
+const longShots = rows.filter((r) => {
+  const asks = [r.yesAsk, r.noAsk].filter((p): p is number => p != null);
+  return asks.length > 0 && Math.min(...asks) <= 0.10;
+});
+
+// Strong favorites: the pricier side is 90 cents or more, but not 1.
+const favorites = rows.filter((r) => {
+  const asks = [r.yesAsk, r.noAsk].filter((p): p is number => p != null);
+  return asks.length > 0 && Math.max(...asks) >= 0.90 && Math.max(...asks) < 1;
+});
 ```
 
-Combine with any price/time criterion above (e.g. cheapest long-shots within the `crypto` category, or all `15m` markets closing soon).
+Notes on screens:
 
-## Clarifying Questions Before Building
+- **Closing soon.** Do not sort `/markets` by `closeTime` for this. The list can start with stale markets whose close time is long past. Filter an active pull as above, or use [`/calendar`](#calendar). A sports market's `closeTime` is a conservative outer bound, and the market can settle earlier.
+- **Favorites and long shots are not guarantees.** A 90-cent favorite can still lose. Report them as candidates. Markets close to resolving are also where liquidity thins, so a buy may find no route.
+- **Arbitrage.** Buying YES and NO at their asks costs `yesAsk + noAsk`, and the pair pays 1 in total at resolution, so a sum below 1 locks in the difference. For an event whose markets are mutually exclusive (`mutuallyExclusive: true`), the same logic applies to buying every market's YES: the asks sum to less than 1. An event created before the grouping existed reports `false` even when its outcomes are exclusive, so read its rules before relying on the flag. List prices are snapshots, so confirm any hit with a fresh `/order` quote for both legs before acting.
 
-Ask the user:
-1. **Criterion** — what makes a market interesting? (arb, cheap long-shot, mover, closing soon, top volume, specific series)
-2. **Series filter** — all series, or one of `WXBTC15M` / `WXFIFAWCM26` / `WXFIFAWCW26`?
-3. **Status filter** — `active` only, or include `initialized` / `determined` / `finalized`?
-4. **API key** — `WORLD_API_KEY` is required; request one at https://docs.world.xyz/api-access/api-keys
+## Latest Completed Market of a Series
+
+A recurring series, such as the 15-minute up-or-down markets, always has one live market and a long tail of finished ones. To get the most recent finished market, list that series' events with `status=finalized`. Events come back newest first by default, so `limit=1` is the latest.
+
+```typescript
+const { events } = await get('/events', {
+  seriesTicker: 'WXBTC15M', status: 'finalized', withNestedMarkets: 'true', limit: '1',
+});
+const market = events[0].markets[0]; // `result` is "yes" or "no"; `openTime` and `closeTime` bound its life
+```
+
+- **Find the series ticker from the API.** `GET /series?tags=bitcoin` lists the series carrying that tag, and `tags` matches any of several slugs, so `tags=15m,bitcoin` returns more than Bitcoin. Filter the result yourself when you need both. Series tickers end with their window (`WXBTC15M`, `WXETH60M`), but the tag for the 60-minute series is `1h`, so check `/tags` for the slug before filtering.
+- **A market just past its close may be `determined`, not yet `finalized`.** It stays `determined` for its dispute window, a few minutes on these series. Query `status=determined` as well when you need the very latest.
+- **Do not use `/search` for this.** Search results are capped at 1000 and are not ordered by recency, so the newest market is not in them.
+
+## Game Lines
+
+A game event can carry child events, one per kind of line (spread, total). Each child holds a ladder of markets, and each market in it is one rung with its own threshold. Listings return line events only when asked, so pass `kind=lines` (every line event), `kind=all` (games and ladders together), or one line kind such as `kind=spread` on `/events`, `/series`, or `/calendar`.
+
+`GET /api/v1/event/{event_ticker}/lines` takes a game's ticker and returns its ladders in `groups`. Each group has a `marketKind`, a `defaultMarketTicker` (the rung to show when you show only one), and `markets`, each with `line`, `side`, and for a spread `subject`. A ladder's own ticker resolves to its game. Every rung is an independent YES/NO market, and `rulesPrimary` holds its exact wording.
+
+```typescript
+const { groups } = await get(`/event/${gameTicker}/lines`);
+for (const g of groups) {
+  console.log(g.marketKind, 'default:', g.defaultMarketTicker);
+  for (const m of g.markets) console.log(' ', m.ticker, m.line, m.side);
+}
+```
+
+`GET /api/v1/markets` is a market-level listing that does include line rungs. Tell them apart by `marketKind`, or filter by `eventTicker`.
+
+## Recently Settled
+
+To find events that closed or settled since your last look, poll `/events` with `status=finalized` (or `determined` for markets still in the dispute window), `sortBy=updatedAt`, `sortOrder=asc`, and `updatedSince=<unix seconds>`. An event's `updatedAt` moves when any of its markets resolves. Carry the highest `updatedAt` you saw into the next poll. The bound is inclusive, so dedupe by `ticker`. `sortBy=updatedAt` without `updatedSince` returns 400. `/markets` takes the same three parameters for a market-level view.
+
+## Hand Off to Trading
+
+A scan ends when the user has a market and a side. Give them the facts they need to choose, not a recommendation to buy:
+
+- the market ticker and title
+- the YES and NO prices you screened on, and the spread
+- when it closes
+- the rules, from `rulesPrimary`, if the wording matters for the question. It is an object, `{ template, tokens }`, not a string: `template` is a sentence with `{tokenKey}` placeholders, and `tokens` maps each key to `{ type: "string" | "timestamp", value }`. Fill the placeholders to read it.
+
+Then, if they want to trade it, pass `market.accounts[CASH_MINT].yesMint` or `.noMint` to world-trading as the outcome mint.
+
+```typescript
+const accounts = market.accounts[CASH_MINT];
+console.log(market.ticker, 'yesMint', accounts.yesMint, 'noMint', accounts.noMint);
+```
+
+Do not hand off a market whose `status` is not `active`, or whose `yesAsk` and `noAsk` are both `null`. It has no route to trade against.
 
 ## Troubleshooting
 
-See the [World FAQs](https://docs.world.xyz/api/troubleshooting/faqs).
-
-- **Missing outcome mints or prices in results** — pass `withNestedMarkets=true` so each event's markets (and their `yesBid`/`yesAsk`/`noBid`/`noAsk`) come back inline.
-- **Results span more than one page** — page with the `cursor` from the previous response until it comes back null.
-- **`429` rate limit** — back off and retry, and ensure a valid `WORLD_API_KEY` is set.
-
-> **Reminder — a scan is not a trade.** If the user asked to buy, sell, or change a position, switch to **`world-trading`** now and place the order. You have not completed the task until an order is signed, sent, and confirmed.
+| Symptom | Cause and fix |
+|---|---|
+| 400 `Invalid status 'inactive'` (on `/events` or `/markets`) | `inactive` is a display-only marker, not a filter value. To list inactive markets, pull with `withNestedMarkets=true` and read each market's `status`. |
+| 400 on `/search` | `limit` above 100. |
+| 400 on `/events` or `/markets` with `sortBy=updatedAt` | `updatedAt` requires `updatedSince`. |
+| 400 `number too large` | `limit` is too big. Use 200 or less and page with `cursor`. |
+| 401 | The `x-api-key` header is missing. |
+| 403 | The API key is invalid. |
+| A market in an active event has all prices `null` | It is `inactive`: no live quotes. Skip it, or report it as not tradable now. |
+| Mints are missing | The request lacked `withNestedMarkets=true`. |
+| A series or sport you expect is missing | Line events are hidden by default. Pass `kind`. |
+| Results look cut off | You stopped at the first page. Echo `cursor` until it is `null`. |
 
 ## Sibling Skills
 
 | Need | Skill |
 |---|---|
-| Live orderbook, candlesticks, price history for a **known** market | `world-market-data` |
-| **Execute a buy / sell / position-changing trade** | `world-trading` |
+| Buy, sell, or redeem a market you have chosen | `world-trading` |
+| Orderbook, price history, and charts for one market | `world-charts` |
+| Live streams, price alerts, and live scores | `world-live-data` |
+| What a wallet holds and its P&L | `world-portfolio` |
 
 ## References
 
 - Recipe: [Discover Markets](https://docs.world.xyz/recipes/discover-markets)
-- API: [Events](https://docs.world.xyz/api/events/events), [Markets](https://docs.world.xyz/api/markets/markets), [Series](https://docs.world.xyz/api/series/series), [Categories](https://docs.world.xyz/api/taxonomy/categories), [Tags](https://docs.world.xyz/api/taxonomy/tags)
-- Concepts: [Data Model](https://docs.world.xyz/concepts/data-model), [Market Types](https://docs.world.xyz/concepts/market-types)
-- Full field-level reference: World docs MCP (`https://docs.world.xyz/mcp`)
+- API: [Events](https://docs.world.xyz/api/events/events), [Calendar](https://docs.world.xyz/api/events/calendar), [Search](https://docs.world.xyz/api/search), [Markets](https://docs.world.xyz/api/markets/markets), [Series](https://docs.world.xyz/api/series/series), [Categories](https://docs.world.xyz/api/taxonomy/categories), [Tags](https://docs.world.xyz/api/taxonomy/tags)
+- Concepts: [Data Model](https://docs.world.xyz/concepts/data-model), [Market Lifecycle](https://docs.world.xyz/concepts/market-lifecycle), [Market Types](https://docs.world.xyz/concepts/market-types)

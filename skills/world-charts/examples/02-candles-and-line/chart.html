@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC 15m market: 1-minute candles</title>
+<script src="https://unpkg.com/lightweight-charts@5.0.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+:root { --bg:#ffffff; --fg:#1d1d1f; --muted:#6e6e73; --up:#1a7f4b; --down:#c0392b; --line:#2563eb; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#16161a; --fg:#f2f2f5; --muted:#9a9aa3; --up:#3fb67a; --down:#e06055; --line:#6ea8ff; } }
+:root[data-theme="dark"] { --bg:#16161a; --fg:#f2f2f5; --muted:#9a9aa3; --up:#3fb67a; --down:#e06055; --line:#6ea8ff; }
+body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif; padding:16px; box-sizing:border-box; }
+h1 { font-size:18px; margin:0 0 4px; }
+.meta { color:var(--muted); margin-bottom:12px; word-break:break-all; }
+#chart { width:100%; height:420px; }
+.legend { color:var(--muted); margin-top:8px; }
+@media (max-width:600px) { #chart { height:320px; } }
+</style></head>
+<body>
+<h1 id="title"></h1>
+<div class="meta" id="meta"></div>
+<div id="chart"></div>
+<div class="legend">Candles: 1-minute OHLC of the YES-side traded mid (probability, %). Blue line: YES probability (%), 60-second buckets.</div>
+<script>
+const DATA = {"ticker":"WXBTC15M-26DEC071515-15","title":"BTC Up or Down - 15 Minutes","openTime":1796656500,"closeTime":1796657400,"result":"no","candles":[{"time":1796656500,"open":44.4999995,"high":52.499998500000004,"low":43.499998,"close":50.500001000000005},{"time":1796656560,"open":43.4072955,"high":48.5000005,"low":35.7673445,"close":41.499998999999995},{"time":1796656620,"open":39.5,"high":43.499998500000004,"low":31.499999499999998,"close":33.499999},{"time":1796656680,"open":33.499999,"high":42.999998,"low":33.499999,"close":37.4999995},{"time":1796656740,"open":36.9999985,"high":44.4999995,"low":31.499998500000004,"close":40.5},{"time":1796656800,"open":39.5000005,"high":43.9218755,"low":33.5,"close":35.4999995},{"time":1796656860,"open":35.4999995,"high":65.938047,"low":29.9286265,"close":61.4999985},{"time":1796656920,"open":61.4999985,"high":65.39479,"low":48.499999,"close":59.499999},{"time":1796656980,"open":59.499999,"high":61.49999850000001,"low":30.499998500000004,"close":41.499998500000004},{"time":1796657040,"open":41.499998500000004,"high":62.771705,"low":36.2864295,"close":52.499999499999994},{"time":1796657100,"open":52.49999999999999,"high":59.062967,"low":25.499999000000003,"close":27.4999995},{"time":1796657160,"open":25.5,"high":36.442575999999995,"low":11.5,"close":13.499999500000001},{"time":1796657220,"open":14.4999995,"high":25.235022500000003,"low":3.5027820000000003,"close":9.813621},{"time":1796657280,"open":9.778450999999999,"high":14.652225,"low":1.3953665,"close":1.451848},{"time":1796657340,"open":1.3377499999999998,"high":15.018545999999999,"low":1.3369065,"close":15.0185445}],"line":[{"time":1796656500,"value":50.500001000000005},{"time":1796656560,"value":39.5000005},{"time":1796656620,"value":33.499999},{"time":1796656680,"value":37.4999995},{"time":1796656740,"value":39.49999999999999},{"time":1796656800,"value":35.4999995},{"time":1796656860,"value":61.4999995},{"time":1796656920,"value":59.50000049999999},{"time":1796656980,"value":41.499998999999995},{"time":1796657040,"value":51.9999995},{"time":1796657100,"value":25.499999500000005},{"time":1796657160,"value":14.4999995},{"time":1796657220,"value":2.0060520000000026},{"time":1796657280,"value":0.11134999999999895},{"time":1796657340,"value":0.05695299999999848},{"time":1796657400,"value":0.05695299999999848}]};
+const fmtTime = (s) => new Date(s * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+document.getElementById('title').textContent = DATA.title + ' (' + DATA.ticker + ')';
+document.getElementById('meta').textContent = 'Window ' + fmtTime(DATA.openTime) + ' to ' + fmtTime(DATA.closeTime) + ' · result: ' + DATA.result.toUpperCase();
+const chart = LightweightCharts.createChart(document.getElementById('chart'), {
+  timeScale: { timeVisible: true, secondsVisible: false },
+  rightPriceScale: { borderVisible: false },
+  localization: { priceFormatter: (v) => v.toFixed(1) + '%' },
+});
+const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
+  upColor: getComputedStyle(document.documentElement).getPropertyValue('--up').trim(),
+  downColor: getComputedStyle(document.documentElement).getPropertyValue('--down').trim(),
+  borderVisible: false, wickUpColor: '#888', wickDownColor: '#888',
+  priceFormat: { type: 'price', precision: 1, minMove: 0.1 }, title: 'YES mid (1m candles)',
+});
+candleSeries.setData(DATA.candles);
+const lineSeries = chart.addSeries(LightweightCharts.LineSeries, {
+  color: getComputedStyle(document.documentElement).getPropertyValue('--line').trim(),
+  lineWidth: 2, priceFormat: { type: 'price', precision: 1, minMove: 0.1 }, title: 'YES probability',
+});
+lineSeries.setData(DATA.line);
+chart.timeScale().fitContent();
+</script>
+</body></html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC 15m Up-or-Down: WXBTC15M-26DEC071515-15</title>
+<style>
+  :root { --bg:#ffffff; --fg:#1d1f24; --muted:#6b7280; --line:#2563eb; --yes:#15803d; --no:#b91c1c; --grid:#e5e7eb; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1115; --fg:#e8eaf0; --muted:#9aa3b2; --line:#60a5fa; --yes:#4ade80; --no:#f87171; --grid:#2a2f3a; } }
+  :root[data-theme="dark"] { --bg:#0f1115; --fg:#e8eaf0; --muted:#9aa3b2; --line:#60a5fa; --yes:#4ade80; --no:#f87171; --grid:#2a2f3a; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,-apple-system,Segoe UI,sans-serif; }
+  main { max-width:960px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 12px; }
+  .result { display:inline-block; font-weight:700; padding:4px 10px; border-radius:6px; border:1px solid currentColor; }
+  .result.no { color:var(--no); } .result.yes { color:var(--yes); }
+  .meta { color:var(--muted); font-size:14px; margin:8px 0 12px; }
+  .chart-wrap { position:relative; width:100%; height:420px; }
+  @media (max-width:600px) { .chart-wrap { height:320px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title"></h1>
+  <p class="sub" id="subtitle"></p>
+  <p><span class="result" id="result"></span></p>
+  <p class="meta" id="meta"></p>
+  <div class="chart-wrap"><canvas id="chart" role="img" aria-label="YES probability over the life of the market"></canvas></div>
+  <p class="meta">YES probability sampled every 5 seconds from open to close. Source: World Metadata API, percentage-history. Settlement uses the Chainlink BTC/USD 60-second TWAP.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+const DATA = {"ticker":"WXBTC15M-26DEC071515-15","title":"BTC price up in next 15 mins?","subtitle":"On Dec 7, 2026 at 3:15PM UTC","priceToBeat":"Price to beat: $47,227.50","result":"no","openTime":1796656500,"closeTime":1796657400,"resolution":5,"points":[{"ts":1796656504,"pct":43.5},{"ts":1796656509,"pct":50.5},{"ts":1796656514,"pct":51.5},{"ts":1796656519,"pct":50.5},{"ts":1796656524,"pct":47.5},{"ts":1796656529,"pct":47.5},{"ts":1796656534,"pct":48.5},{"ts":1796656539,"pct":49.5},{"ts":1796656544,"pct":51.5},{"ts":1796656549,"pct":47.5},{"ts":1796656554,"pct":50.5},{"ts":1796656559,"pct":50.5},{"ts":1796656564,"pct":45.5},{"ts":1796656569,"pct":48.5},{"ts":1796656574,"pct":47.5},{"ts":1796656579,"pct":45.5},{"ts":1796656584,"pct":42},{"ts":1796656589,"pct":40.5},{"ts":1796656594,"pct":39.5},{"ts":1796656599,"pct":45},{"ts":1796656604,"pct":38.5},{"ts":1796656609,"pct":42.5},{"ts":1796656614,"pct":43.5},{"ts":1796656619,"pct":39.5},{"ts":1796656624,"pct":41.5},{"ts":1796656629,"pct":34.5},{"ts":1796656634,"pct":33.5},{"ts":1796656639,"pct":33.5},{"ts":1796656644,"pct":31.5},{"ts":1796656649,"pct":36.5},{"ts":1796656654,"pct":37.5},{"ts":1796656659,"pct":35.5},{"ts":1796656664,"pct":38.5},{"ts":1796656669,"pct":35.5},{"ts":1796656674,"pct":34.5},{"ts":1796656679,"pct":33.5},{"ts":1796656684,"pct":36.5},{"ts":1796656689,"pct":42.5},{"ts":1796656694,"pct":39.5},{"ts":1796656699,"pct":40.5},{"ts":1796656704,"pct":40},{"ts":1796656709,"pct":40},{"ts":1796656714,"pct":36.5},{"ts":1796656719,"pct":38.5},{"ts":1796656724,"pct":38.5},{"ts":1796656729,"pct":39.5},{"ts":1796656734,"pct":39.5},{"ts":1796656739,"pct":37.5},{"ts":1796656744,"pct":33.5},{"ts":1796656749,"pct":31.5},{"ts":1796656754,"pct":31.5},{"ts":1796656759,"pct":31.5},{"ts":1796656764,"pct":33.5},{"ts":1796656769,"pct":42.5},{"ts":1796656774,"pct":38.5},{"ts":1796656779,"pct":38.5},{"ts":1796656784,"pct":40.5},{"ts":1796656789,"pct":43.5},{"ts":1796656794,"pct":39.5},{"ts":1796656799,"pct":39.5},{"ts":1796656804,"pct":42.5},{"ts":1796656809,"pct":39.5},{"ts":1796656814,"pct":38.5},{"ts":1796656819,"pct":33.5},{"ts":1796656824,"pct":34.5},{"ts":1796656829,"pct":34.5},{"ts":1796656834,"pct":37.5},{"ts":1796656839,"pct":39.5},{"ts":1796656844,"pct":39.5},{"ts":1796656849,"pct":37.5},{"ts":1796656854,"pct":36.5},{"ts":1796656859,"pct":35.5},{"ts":1796656864,"pct":35.5},{"ts":1796656869,"pct":38.5},{"ts":1796656874,"pct":38.5},{"ts":1796656879,"pct":35.5},{"ts":1796656884,"pct":43},{"ts":1796656889,"pct":59.7614},{"ts":1796656894,"pct":64.2604},{"ts":1796656899,"pct":59.5},{"ts":1796656904,"pct":62.5},{"ts":1796656909,"pct":59.5},{"ts":1796656914,"pct":59.5},{"ts":1796656919,"pct":61.5},{"ts":1796656924,"pct":54.5},{"ts":1796656929,"pct":53},{"ts":1796656934,"pct":52.5},{"ts":1796656939,"pct":53.5},{"ts":1796656944,"pct":52.5},{"ts":1796656949,"pct":51.5},{"ts":1796656954,"pct":50},{"ts":1796656959,"pct":51.5},{"ts":1796656964,"pct":53.5},{"ts":1796656969,"pct":54.5},{"ts":1796656974,"pct":64.0585},{"ts":1796656979,"pct":59.5},{"ts":1796656984,"pct":60.5},{"ts":1796656989,"pct":57},{"ts":1796656994,"pct":54.5},{"ts":1796656999,"pct":50.5},{"ts":1796657004,"pct":44.5},{"ts":1796657009,"pct":46.5},{"ts":1796657014,"pct":37.5},{"ts":1796657019,"pct":30.5},{"ts":1796657024,"pct":48.0804},{"ts":1796657029,"pct":38.5},{"ts":1796657034,"pct":41},{"ts":1796657039,"pct":41.5},{"ts":1796657044,"pct":42.5},{"ts":1796657049,"pct":46},{"ts":1796657054,"pct":46.5},{"ts":1796657059,"pct":46},{"ts":1796657064,"pct":48},{"ts":1796657069,"pct":47.5},{"ts":1796657074,"pct":46.5},{"ts":1796657079,"pct":45.5},{"ts":1796657084,"pct":48.5},{"ts":1796657089,"pct":53.5},{"ts":1796657094,"pct":55},{"ts":1796657099,"pct":52},{"ts":1796657104,"pct":48.5},{"ts":1796657109,"pct":49.5},{"ts":1796657114,"pct":48.5},{"ts":1796657119,"pct":55.5},{"ts":1796657124,"pct":56.5},{"ts":1796657129,"pct":58.5},{"ts":1796657134,"pct":45.5},{"ts":1796657139,"pct":36.5},{"ts":1796657144,"pct":30.5},{"ts":1796657149,"pct":29.5},{"ts":1796657154,"pct":26.5},{"ts":1796657159,"pct":25.5},{"ts":1796657164,"pct":26.5},{"ts":1796657169,"pct":25},{"ts":1796657174,"pct":19.5},{"ts":1796657179,"pct":12.5},{"ts":1796657184,"pct":15.5},{"ts":1796657189,"pct":20},{"ts":1796657194,"pct":21.5},{"ts":1796657199,"pct":27.5},{"ts":1796657204,"pct":19.5},{"ts":1796657209,"pct":16.5},{"ts":1796657214,"pct":12.5},{"ts":1796657219,"pct":14.5},{"ts":1796657224,"pct":11.5},{"ts":1796657229,"pct":16.5},{"ts":1796657234,"pct":13.5},{"ts":1796657239,"pct":10},{"ts":1796657244,"pct":11.5},{"ts":1796657249,"pct":8.0873},{"ts":1796657254,"pct":9.5},{"ts":1796657259,"pct":7.5},{"ts":1796657264,"pct":5.1949},{"ts":1796657269,"pct":4.1141},{"ts":1796657274,"pct":4.5067},{"ts":1796657279,"pct":2.0061},{"ts":1796657284,"pct":3.3707},{"ts":1796657289,"pct":2.4807},{"ts":1796657294,"pct":0.6491},{"ts":1796657299,"pct":0.6759},{"ts":1796657304,"pct":0.6439},{"ts":1796657309,"pct":0.5561},{"ts":1796657314,"pct":0.5453},{"ts":1796657319,"pct":0.5514},{"ts":1796657324,"pct":0.6503},{"ts":1796657329,"pct":0.1839},{"ts":1796657334,"pct":0.1514},{"ts":1796657339,"pct":0.1113},{"ts":1796657344,"pct":0.057},{"ts":1796657349,"pct":0.057},{"ts":1796657354,"pct":0.057},{"ts":1796657359,"pct":0.057},{"ts":1796657364,"pct":0.057},{"ts":1796657369,"pct":0.057},{"ts":1796657374,"pct":0.057},{"ts":1796657379,"pct":0.057},{"ts":1796657384,"pct":0.057},{"ts":1796657389,"pct":0.057},{"ts":1796657394,"pct":0.057},{"ts":1796657399,"pct":0.057},{"ts":1796657400,"pct":0.057}]};
+const fmtUtc = (s) => new Date(s * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+const fmtClock = (s) => new Date(s * 1000).toISOString().slice(11, 19);
+
+document.getElementById("title").textContent = DATA.title + " (" + DATA.ticker + ")";
+document.getElementById("subtitle").textContent = DATA.subtitle + " | " + DATA.priceToBeat;
+const r = document.getElementById("result");
+r.textContent = "Resolved " + DATA.result.toUpperCase();
+r.classList.add(DATA.result === "yes" ? "yes" : "no");
+const last = DATA.points[DATA.points.length - 1];
+document.getElementById("meta").textContent =
+  "Opened " + fmtUtc(DATA.openTime) + " · Closed " + fmtUtc(DATA.closeTime) +
+  " · Last sampled YES probability " + last.pct.toFixed(2) + "%" +
+  " · " + DATA.points.length + " points";
+
+const labels = DATA.points.map((p) => fmtClock(p.ts));
+const values = DATA.points.map((p) => p.pct);
+const css = getComputedStyle(document.documentElement);
+const color = (v) => css.getPropertyValue(v).trim();
+
+new Chart(document.getElementById("chart"), {
+  type: "line",
+  data: {
+    labels,
+    datasets: [{
+      label: "YES probability (%)",
+      data: values,
+      borderColor: color("--line"),
+      backgroundColor: color("--line"),
+      borderWidth: 2,
+      pointRadius: 0,
+      tension: 0.2,
+      fill: false,
+    }, {
+      label: "50% reference",
+      data: values.map(() => 50),
+      borderColor: color("--muted"),
+      borderDash: [6, 6],
+      borderWidth: 1,
+      pointRadius: 0,
+      fill: false,
+    }],
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: "index", intersect: false },
+    scales: {
+      x: { title: { display: true, text: "Time (UTC)", color: color("--muted") },
+           ticks: { color: color("--muted"), maxTicksLimit: 10 }, grid: { color: color("--grid") } },
+      y: { min: 0, max: 100, title: { display: true, text: "YES probability (%)", color: color("--muted") },
+           ticks: { color: color("--muted"), callback: (v) => v + "%" }, grid: { color: color("--grid") } },
+    },
+    plugins: {
+      legend: { labels: { color: color("--fg") } },
+      tooltip: { callbacks: { label: (c) => c.dataset.label + ": " + c.parsed.y.toFixed(2) + "%" } },
+    },
+  },
+});
+</script>
+</body>
+</html>

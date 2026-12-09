@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC 15m YES bid and ask</title>
+<style>
+  :root { --bg:#ffffff; --fg:#1d1d1f; --muted:#6e6e73; --bid:#1f77b4; --ask:#d62728; --grid:#e5e5ea; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg:#1c1c1e; --fg:#f2f2f7; --muted:#a1a1a6; --bid:#5aa9e6; --ask:#ff6b6b; --grid:#3a3a3c; }
+  }
+  :root[data-theme="dark"] { --bg:#1c1c1e; --fg:#f2f2f7; --muted:#a1a1a6; --bid:#5aa9e6; --ask:#ff6b6b; --grid:#3a3a3c; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .meta { color:var(--muted); margin-bottom:12px; }
+  .wrap { position:relative; width:100%; max-width:960px; height:420px; }
+  .stats { color:var(--muted); margin-top:12px; font-size:13px; }
+</style>
+</head>
+<body>
+<h1 id="title"></h1>
+<div class="meta" id="meta"></div>
+<div class="wrap"><canvas id="c"></canvas></div>
+<div class="stats" id="stats"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+const DATA = {"ticker":"WXBTC15M-26DEC071515-15","title":"BTC Up or Down - 15 Minutes","openTime":1796656500,"closeTime":1796657400,"result":"no","resolution":5,"points":[{"t":4,"bid":0.43999998,"ask":0.45000001},{"t":9,"bid":0.49999997,"ask":0.51000002},{"t":14,"bid":0.50999997,"ask":0.52000002},{"t":19,"bid":0.49999997,"ask":0.51000003},{"t":24,"bid":0.46999995,"ask":0.48000002},{"t":29,"bid":0.46999999,"ask":0.48000002},{"t":34,"bid":0.47999995,"ask":0.49000001},{"t":39,"bid":0.48999996,"ask":0.5},{"t":44,"bid":0.5,"ask":0.51000002},{"t":49,"bid":0.46999997,"ask":0.49000001},{"t":54,"bid":0.5,"ask":0.51000001},{"t":59,"bid":0.5,"ask":0.51000002},{"t":64,"bid":0.44999999,"ask":0.46000001},{"t":69,"bid":0.48,"ask":0.49000001},{"t":74,"bid":0.46999996,"ask":0.48000002},{"t":79,"bid":0.44999996,"ask":0.46000002},{"t":84,"bid":0.43999997,"ask":0.45000002},{"t":89,"bid":0.39999998,"ask":0.41000002},{"t":94,"bid":0.38999999,"ask":0.40000001},{"t":99,"bid":0.41999997,"ask":0.43000001},{"t":104,"bid":0.37999996,"ask":0.39000001},{"t":109,"bid":0.4,"ask":0.41},{"t":114,"bid":0.44,"ask":0.45000002},{"t":119,"bid":0.40999997,"ask":0.42000001},{"t":124,"bid":0.40999996,"ask":0.42},{"t":129,"bid":0.34999998,"ask":0.36000001},{"t":134,"bid":0.32999998,"ask":0.34000001},{"t":139,"bid":0.33,"ask":0.34000001},{"t":144,"bid":0.30999998,"ask":0.32000001},{"t":149,"bid":0.33,"ask":0.34000001},{"t":154,"bid":0.35999998,"ask":0.38000001},{"t":159,"bid":0.35999997,"ask":0.37000001},{"t":164,"bid":0.36999996,"ask":0.38000001},{"t":169,"bid":0.36,"ask":0.38},{"t":174,"bid":0.35,"ask":0.36000001},{"t":179,"bid":0.32999998,"ask":0.34},{"t":184,"bid":0.35999998,"ask":0.37000001},{"t":189,"bid":0.39999997,"ask":0.44000002},{"t":194,"bid":0.40999996,"ask":0.42},{"t":199,"bid":0.38999996,"ask":0.40000002},{"t":204,"bid":0.41999998,"ask":0.43000002},{"t":209,"bid":0.39999998,"ask":0.41},{"t":214,"bid":0.37999999,"ask":0.39000001},{"t":219,"bid":0.37999997,"ask":0.39000001},{"t":224,"bid":0.38,"ask":0.39000001},{"t":229,"bid":0.38999997,"ask":0.40000001},{"t":234,"bid":0.38999997,"ask":0.40000002},{"t":239,"bid":0.36999999,"ask":0.38},{"t":244,"bid":0.32999998,"ask":0.34},{"t":249,"bid":0.32,"ask":0.33000001},{"t":254,"bid":0.30999998,"ask":0.32},{"t":259,"bid":0.30999998,"ask":0.32},{"t":264,"bid":0.30999997,"ask":0.33},{"t":269,"bid":0.40999998,"ask":0.42000001},{"t":274,"bid":0.37999998,"ask":0.39000002},{"t":279,"bid":0.37999997,"ask":0.40000002},{"t":284,"bid":0.40999999,"ask":0.42000001},{"t":289,"bid":0.43999997,"ask":0.45000002},{"t":294,"bid":0.38999996,"ask":0.40000002},{"t":299,"bid":0.4,"ask":0.41},{"t":304,"bid":0.42999996,"ask":0.44000002},{"t":309,"bid":0.38999997,"ask":0.40000001},{"t":314,"bid":0.38,"ask":0.39000001},{"t":319,"bid":0.33999997,"ask":0.35000001},{"t":324,"bid":0.33999997,"ask":0.35000001},{"t":329,"bid":0.33999997,"ask":0.35000001},{"t":334,"bid":0.37,"ask":0.38000001},{"t":339,"bid":0.37,"ask":0.38000001},{"t":344,"bid":0.38999998,"ask":0.40000001},{"t":349,"bid":0.36999999,"ask":0.38000001},{"t":354,"bid":0.35,"ask":0.37},{"t":359,"bid":0.34999999,"ask":0.36},{"t":364,"bid":0.33999997,"ask":0.35},{"t":369,"bid":0.38999998,"ask":0.40000001},{"t":374,"bid":0.38,"ask":0.39000001},{"t":379,"bid":0.35,"ask":0.36000001},{"t":384,"bid":0.39999997,"ask":0.44000002},{"t":389,"bid":0.50999999,"ask":0.66025312},{"t":394,"bid":0.56999995,"ask":0.70815372},{"t":399,"bid":0.58999995,"ask":0.60000001},{"t":404,"bid":0.62999995,"ask":0.64},{"t":409,"bid":0.58999994,"ask":0.60000001},{"t":414,"bid":0.57999998,"ask":0.59000002},{"t":419,"bid":0.60999997,"ask":0.62},{"t":424,"bid":0.53999999,"ask":0.56000003},{"t":429,"bid":0.52999999,"ask":0.54000003},{"t":434,"bid":0.50999999,"ask":0.53000003},{"t":439,"bid":0.50999997,"ask":0.52000001},{"t":444,"bid":0.5,"ask":0.51000001},{"t":449,"bid":0.48999997,"ask":0.5},{"t":454,"bid":0.48999996,"ask":0.5},{"t":459,"bid":0.51999995,"ask":0.53000001},{"t":464,"bid":0.50999997,"ask":0.53},{"t":469,"bid":0.54,"ask":0.55000001},{"t":474,"bid":0.53999998,"ask":0.71916098},{"t":479,"bid":0.58999996,"ask":0.60000002},{"t":484,"bid":0.60999994,"ask":0.62000003},{"t":489,"bid":0.58,"ask":0.59000003},{"t":494,"bid":0.53999995,"ask":0.55},{"t":499,"bid":0.50999998,"ask":0.52000001},{"t":504,"bid":0.43999999,"ask":0.45000002},{"t":509,"bid":0.45999998,"ask":0.47000001},{"t":514,"bid":0.38999998,"ask":0.40000002},{"t":519,"bid":0.29999998,"ask":0.31000001},{"t":524,"bid":0.36,"ask":0.56045417},{"t":529,"bid":0.38,"ask":0.39000001},{"t":534,"bid":0.37999998,"ask":0.39},{"t":539,"bid":0.40999996,"ask":0.42000001},{"t":544,"bid":0.42999997,"ask":0.44000002},{"t":549,"bid":0.46999996,"ask":0.48000001},{"t":554,"bid":0.33230518,"ask":0.48000001},{"t":559,"bid":0.29966904,"ask":0.49},{"t":564,"bid":0.41999996,"ask":0.44000001},{"t":569,"bid":0.45999996,"ask":0.47000001},{"t":574,"bid":0.44999997,"ask":0.46000001},{"t":579,"bid":0.44,"ask":0.45000001},{"t":584,"bid":0.45999998,"ask":0.47000001},{"t":589,"bid":0.52999995,"ask":0.54},{"t":594,"bid":0.56999998,"ask":0.58},{"t":599,"bid":0.51999998,"ask":0.53000001},{"t":604,"bid":0.47999996,"ask":0.5},{"t":609,"bid":0.47999997,"ask":0.5},{"t":614,"bid":0.48999998,"ask":0.5},{"t":619,"bid":0.55,"ask":0.56000002},{"t":624,"bid":0.56999996,"ask":0.58000003},{"t":629,"bid":0.56999996,"ask":0.58000003},{"t":634,"bid":0.46999997,"ask":0.48000002},{"t":639,"bid":0.36,"ask":0.37},{"t":644,"bid":0.30999998,"ask":0.32000001},{"t":649,"bid":0.27999999,"ask":0.3},{"t":654,"bid":0.25999999,"ask":0.27000001},{"t":659,"bid":0.26999998,"ask":0.28000001},{"t":664,"bid":0.23999998,"ask":0.25},{"t":669,"bid":0.24,"ask":0.26},{"t":674,"bid":0.20999999,"ask":0.22},{"t":679,"bid":0.14,"ask":0.15},{"t":684,"bid":0.13,"ask":0.14},{"t":689,"bid":0.17999998,"ask":0.19},{"t":694,"bid":0.19,"ask":0.2},{"t":699,"bid":0.26999998,"ask":0.28000001},{"t":704,"bid":0.18999999,"ask":0.2},{"t":709,"bid":0.15999999,"ask":0.17},{"t":714,"bid":0.11999999,"ask":0.13},{"t":719,"bid":0.12999999,"ask":0.14},{"t":724,"bid":0.12,"ask":0.13},{"t":729,"bid":0.15,"ask":0.16},{"t":734,"bid":0.12999999,"ask":0.14},{"t":739,"bid":0.10999999,"ask":0.13},{"t":744,"bid":0.10999999,"ask":0.13},{"t":749,"bid":0.06999999,"ask":0.08},{"t":754,"bid":0.09999999,"ask":0.11},{"t":759,"bid":0.07,"ask":0.08},{"t":764,"bid":0.05999999,"ask":0.07},{"t":769,"bid":0.04397798,"ask":0.04005564},{"t":774,"bid":0.04493748,"ask":0.04005565},{"t":779,"bid":0.01999999,"ask":0.17627243},{"t":784,"bid":0.01496665,"ask":0.16476092},{"t":789,"bid":0.03697485,"ask":0.21921676},{"t":794,"bid":0.00267196,"ask":0.06902696},{"t":799,"bid":0.00293848,"ask":0.07351993},{"t":804,"bid":0.00276446,"ask":0.07076791},{"t":809,"bid":0.00106882,"ask":0.04167957},{"t":814,"bid":0.00083809,"ask":0.03753166},{"t":819,"bid":0.00067984,"ask":0.0346305},{"t":824,"bid":0.00262465,"ask":0.06909357},{"t":829,"bid":0.00119352,"ask":0.04430736},{"t":834,"bid":0.00054167,"ask":0.03220456},{"t":839,"bid":0.00048437,"ask":0.02855259},{"t":844,"bid":9.627e-05,"ask":0.02678096},{"t":849,"bid":9.643e-05,"ask":0.02797732},{"t":854,"bid":9.679e-05,"ask":0.03108042},{"t":859,"bid":9.721e-05,"ask":0.03582515},{"t":864,"bid":9.759e-05,"ask":0.04144546},{"t":869,"bid":9.793e-05,"ask":0.04830051},{"t":874,"bid":9.967e-05,"ask":0.30027125},{"t":879,"bid":9.967e-05,"ask":0.30027125},{"t":884,"bid":9.967e-05,"ask":0.30027125},{"t":889,"bid":9.964e-05,"ask":0.30027126},{"t":894,"bid":9.964e-05,"ask":0.30027126},{"t":899,"bid":9.964e-05,"ask":0.30027125}],"rawCount":180,"nullCounts":{"bid":0,"ask":0}};
+
+const fmtTime = (s) => {
+  const m = Math.floor(s / 60), r = s % 60;
+  return m + ':' + String(r).padStart(2, '0');
+};
+const pct = (p) => (p * 100).toFixed(1) + '¢';
+const cs = getComputedStyle(document.documentElement);
+const css = (v) => cs.getPropertyValue(v).trim();
+
+const pts = DATA.points;
+const spreads = pts.map((p) => p.ask - p.bid);
+const minS = Math.min(...spreads), maxS = Math.max(...spreads);
+const meanS = spreads.reduce((a, b) => a + b, 0) / spreads.length;
+
+document.getElementById('title').textContent = 'BTC Up or Down 15m: YES bid and ask over the market life';
+document.getElementById('meta').textContent =
+  DATA.ticker + ' · result: ' + DATA.result + ' · 5-second quotes · ' + pts.length + ' points';
+document.getElementById('stats').textContent =
+  'Spread (ask minus bid): min ' + (minS * 100).toFixed(2) + '¢, mean ' + (meanS * 100).toFixed(2) +
+  '¢, max ' + (maxS * 100).toFixed(2) + '¢. Raw points ' + DATA.rawCount +
+  ', null bids ' + DATA.nullCounts.bid + ', null asks ' + DATA.nullCounts.ask + '.';
+
+new Chart(document.getElementById('c'), {
+  type: 'line',
+  data: {
+    datasets: [
+      { label: 'YES ask', data: pts.map((p) => ({ x: p.t, y: p.ask })), borderColor: css('--ask'),
+        backgroundColor: css('--ask'), borderWidth: 1.5, pointRadius: 0, stepped: 'before' },
+      { label: 'YES bid', data: pts.map((p) => ({ x: p.t, y: p.bid })), borderColor: css('--bid'),
+        backgroundColor: css('--bid'), borderWidth: 1.5, pointRadius: 0, stepped: 'before',
+        fill: '-1', backgroundColor: 'rgba(128,128,128,0.15)' },
+    ],
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    parsing: false, interaction: { mode: 'nearest', axis: 'x', intersect: false },
+    scales: {
+      x: { type: 'linear', min: 0, max: DATA.closeTime - DATA.openTime,
+        title: { display: true, text: 'Time into market (m:ss)', color: css('--muted') },
+        ticks: { color: css('--muted'), stepSize: 60, callback: (v) => fmtTime(v) },
+        grid: { color: css('--grid') } },
+      y: { min: 0, max: 1, title: { display: true, text: 'YES price (probability)', color: css('--muted') },
+        ticks: { color: css('--muted'), callback: (v) => (v * 100).toFixed(0) + '¢' },
+        grid: { color: css('--grid') } },
+    },
+    plugins: {
+      legend: { labels: { color: css('--fg') } },
+      tooltip: { callbacks: {
+        title: (items) => 'T+' + fmtTime(items[0].parsed.x),
+        label: (ctx) => ctx.dataset.label + ': ' + pct(ctx.parsed.y),
+      } },
+    },
+  },
+});
+</script>
+</body>
+</html>
